@@ -1,0 +1,127 @@
+export type ProductCategory =
+  | "Men"
+  | "Women"
+  | "Kids"
+  | "Ethnic"
+  | "Footwear"
+  | "Accessories";
+
+export type ProductGender = "Men" | "Women" | "Boys" | "Girls" | "Unisex";
+
+export interface Product {
+  id: string;
+  slug: string;
+  title: string;
+  brand: string;
+  description: string;
+  material_care: string;
+  category: ProductCategory;
+  sub_category: string;
+  gender: ProductGender;
+  mrp: number;
+  price: number;
+  discount_percent: number;
+  sizes: Record<string, number>;
+  color: string;
+  color_hex: string;
+  images: string[];
+  rating: number;
+  rating_count: number;
+  is_trending: boolean;
+  is_deal_of_day: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ShippingAddress {
+  full_name: string;
+  phone: string;
+  pincode: string;
+  address_line: string;
+  locality: string;
+  city: string;
+  state: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  role: "customer" | "admin";
+  default_address: ShippingAddress | null;
+}
+
+export interface CartItem {
+  id: string;
+  product_id: string;
+  size: string;
+  quantity: number;
+  product: Product;
+}
+
+export interface GuestCartItem {
+  product_id: string;
+  size: string;
+  quantity: number;
+  product: Product;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discount_type: "percentage" | "flat";
+  discount_value: number;
+  min_order_amount: number;
+  max_discount: number | null;
+  is_active: boolean;
+}
+
+export interface OrderItem {
+  id: string;
+  order_id: string;
+  product_id: string | null;
+  product_title: string;
+  product_brand: string;
+  product_image: string;
+  size: string;
+  quantity: number;
+  price_at_purchase: number;
+  mrp_at_purchase: number;
+}
+
+export type OrderStatus =
+  | "Order Placed"
+  | "Packed"
+  | "Shipped"
+  | "Out for Delivery"
+  | "Delivered"
+  | "Cancelled";
+
+export interface Order {
+  id: string;
+  order_number: string;
+  user_id: string;
+  status: OrderStatus;
+  payment_method: "COD" | "UPI" | "CARD";
+  payment_status: "Pending" | "Paid" | "Failed";
+  subtotal: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  shipping_fee: number;
+  total_amount: number;
+  shipping_address: ShippingAddress;
+  created_at: string;
+  order_items?: OrderItem[];
+}
+
+export interface Review {
+  id: string;
+  product_id: string;
+  user_id: string;
+  user_name: string;
+  rating: number;
+  comment: string;
+  verified_purchase: boolean;
+  created_at: string;
+}

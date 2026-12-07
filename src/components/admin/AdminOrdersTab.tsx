@@ -1,0 +1,315 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import Image from "next/image";
+import { Search, MapPin, Package, RefreshCw } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { Order, OrderStatus } from "@/types";
+import { formatINR } from "@/lib/utils";
+import { useStore } from "@/context/StoreContext";
+
+interface AdminOrdersTabProps {
+  orders: Order[];
+  onOrderUpdated: (updated: Order) => void;
+  onRefresh: () => void;
+}
+
+const ALL_STATUSES: OrderStatus[] = [
+  "Order Placed",
+  "Packed",
+  "Shipped",
+  "Out for Delivery",
+  "Delivered",
+  "Cancelled",
+];
+
+const PAYMENT_STATUSES: ("Pending" | "Paid" | "Failed")[] = [
+  "Pending",
+  "Paid",
+  "Failed",
+];
+
+const STATUS_BADGE_COLORS: Record<OrderStatus, string> = {
+  "Order Placed": "bg-blue-50 text-blue-700 border-blue-200",
+  Packed: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  Shipped: "bg-amber-50 text-amber-800 border-amber-200",
+  "Out for Delivery": "bg-purple-50 text-purple-700 border-purple-200",
+  Delivered: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  Cancelled: "bg-red-50 text-red-700 border-red-200",
+};
+
+export default function AdminOrdersTab({
+  orders,
+  onOrderUpdated,
+  onRefresh,
+}: AdminOrdersTabProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const { showToast } = useStore();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (statusFilter !== "ALL" && order.status !== statusFilter) return false;
+      if (q) {
+        const text =
+          `${order.order_number} ${order.shipping_address.full_name} ${order.shipping_address.phone} ${order.shipping_address.city} ${order.shipping_address.pincode}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, searchQuery, statusFilter]);
+
+  const handleStatusChange = async (order: Order, newStatus: OrderStatus) => {
+    setUpdatingId(order.id);
+    const autoPaymentStatus =
+      newStatus === "Delivered" && order.payment_method === "COD"
+        ? "Paid"
+        : order.payment_status;
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        status: newStatus,
+        payment_status: autoPaymentStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.id);
+
+    setUpdatingId(null);
+
+    if (error) {
+      showToast(`Failed to update status: ${error.message}`, "error");
+      return;
+    }
+
+    onOrderUpdated({
+      ...order,
+      status: newStatus,
+      payment_status: autoPaymentStatus,
+    });
+    showToast(`Order ${order.order_number} updated to "${newStatus}"`);
+  };
+
+  const handlePaymentStatusChange = async (
+    order: Order,
+    newPaymentStatus: "Pending" | "Paid" | "Failed"
+  ) => {
+    setUpdatingId(order.id);
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        payment_status: newPaymentStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.id);
+
+    setUpdatingId(null);
+
+    if (error) {
+      showToast(`Failed to update payment: ${error.message}`, "error");
+      return;
+    }
+
+    onOrderUpdated({ ...order, payment_status: newPaymentStatus });
+    showToast(`Payment status set to ${newPaymentStatus}`, "info");
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Toolbar: Search + Status Filter + Refresh */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by Order ID, customer name, city or phone..."
+            className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs pl-9 pr-3 py-2 text-sm outline-none bg-white"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="border border-gray-300 rounded-xs px-3 py-2 text-xs font-bold text-[#282C3F] bg-white outline-none"
+          >
+            <option value="ALL">All Statuses ({orders.length})</option>
+            {ALL_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st} ({orders.filter((o) => o.status === st).length})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-gray-300 hover:border-[#282C3F] rounded-xs text-xs font-bold text-[#282C3F] bg-white cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Orders List */}
+      {filteredOrders.length === 0 ? (
+        <div className="py-16 text-center border border-dashed border-gray-300 rounded-sm bg-white">
+          <Package className="w-10 h-10 text-gray-300 mx-auto mb-3" />
+          <p className="text-sm font-bold text-[#282C3F]">No orders found</p>
+          <p className="text-xs text-[#535766] mt-1">
+            Customer orders placed on checkout will appear here instantly.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredOrders.map((order) => (
+            <div
+              key={order.id}
+              className="border border-gray-200 rounded-sm bg-white overflow-hidden shadow-xs"
+            >
+              {/* Top Row: ID, Date, Status Controls */}
+              <div className="bg-[#FAFBFC] px-5 py-3.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <div>
+                    <span className="font-extrabold text-sm text-[#282C3F]">
+                      {order.order_number}
+                    </span>
+                    <p className="text-[11px] text-[#7E818C]">
+                      {new Date(order.created_at).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-1 rounded-xs border text-[11px] font-extrabold uppercase ${
+                      STATUS_BADGE_COLORS[order.status]
+                    }`}
+                  >
+                    {order.status}
+                  </span>
+
+                  <span className="font-extrabold text-sm text-[#282C3F]">
+                    {formatINR(order.total_amount)}
+                  </span>
+                </div>
+
+                {/* Live Status & Payment Updaters */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#535766]">
+                    <span>Order Status:</span>
+                    <select
+                      disabled={updatingId === order.id}
+                      value={order.status}
+                      onChange={(e) =>
+                        handleStatusChange(order, e.target.value as OrderStatus)
+                      }
+                      className="border border-gray-300 focus:border-[#FF3F6C] rounded-xs px-2.5 py-1.5 text-xs font-extrabold text-[#282C3F] bg-white outline-none cursor-pointer disabled:opacity-50"
+                    >
+                      {ALL_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#535766]">
+                    <span>Payment ({order.payment_method}):</span>
+                    <select
+                      disabled={updatingId === order.id}
+                      value={order.payment_status}
+                      onChange={(e) =>
+                        handlePaymentStatusChange(
+                          order,
+                          e.target.value as "Pending" | "Paid" | "Failed"
+                        )
+                      }
+                      className="border border-gray-300 focus:border-[#FF3F6C] rounded-xs px-2.5 py-1.5 text-xs font-extrabold text-[#282C3F] bg-white outline-none cursor-pointer disabled:opacity-50"
+                    >
+                      {PAYMENT_STATUSES.map((ps) => (
+                        <option key={ps} value={ps}>
+                          {ps}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {/* Body: Items + Customer Delivery Details */}
+              <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-8 space-y-2.5">
+                  {order.order_items?.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3">
+                      <div className="relative w-12 h-16 rounded-xs overflow-hidden bg-gray-100 shrink-0">
+                        <Image
+                          src={item.product_image}
+                          alt={item.product_title}
+                          fill
+                          sizes="48px"
+                          className="object-cover"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 text-xs">
+                        <p className="font-bold text-[#282C3F]">
+                          {item.product_brand} — {item.product_title}
+                        </p>
+                        <p className="text-[#7E818C] mt-0.5">
+                          Size: <strong>{item.size}</strong> ×{" "}
+                          <strong>{item.quantity}</strong> @{" "}
+                          {formatINR(item.price_at_purchase)}
+                        </p>
+                      </div>
+                      <span className="text-xs font-extrabold text-[#282C3F] shrink-0">
+                        {formatINR(item.price_at_purchase * item.quantity)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="lg:col-span-4 lg:border-l lg:border-gray-200 lg:pl-4 text-xs text-[#535766] space-y-1">
+                  <p className="font-extrabold uppercase text-[#282C3F] flex items-center gap-1 mb-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#FF3F6C]" /> Customer
+                    Address
+                  </p>
+                  <p className="font-bold text-[#282C3F]">
+                    {order.shipping_address.full_name}
+                  </p>
+                  <p>{order.shipping_address.address_line}</p>
+                  {order.shipping_address.locality && (
+                    <p>{order.shipping_address.locality}</p>
+                  )}
+                  <p>
+                    {order.shipping_address.city},{" "}
+                    {order.shipping_address.state} -{" "}
+                    {order.shipping_address.pincode}
+                  </p>
+                  <p className="font-semibold text-[#282C3F] pt-1">
+                    Mobile: +91 {order.shipping_address.phone}
+                  </p>
+                  {order.coupon_code && (
+                    <p className="text-[#03A685] font-bold pt-1">
+                      Coupon: {order.coupon_code} (-
+                      {formatINR(order.discount_amount)})
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
