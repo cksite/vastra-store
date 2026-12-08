@@ -30,14 +30,17 @@ export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
-  // Live search state
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [searching, setSearching] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
-  // Close search dropdown on outside click
+  const canAccessDashboard =
+    profile?.role === "admin" || profile?.role === "seller";
+  const dashboardLabel =
+    profile?.role === "admin" ? "Admin Dashboard" : "Seller Dashboard";
+
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
@@ -48,7 +51,6 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Debounced live search against Supabase
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -86,7 +88,6 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-40 bg-white shadow-[0_4px_12px_0_rgba(0,0,0,0.05)]">
       <div className="max-w-[1440px] mx-auto px-4 lg:px-8 h-16 lg:h-20 flex items-center justify-between gap-4">
-        {/* Left: Mobile Menu Button + Brand Logo */}
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -107,7 +108,6 @@ export default function Navbar() {
           </Link>
         </div>
 
-        {/* Center-Left: Desktop Mega-Menu Navigation */}
         <nav className="hidden lg:flex items-center h-full">
           {MEGA_MENU_CATEGORIES.map((cat) => (
             <div
@@ -127,7 +127,6 @@ export default function Navbar() {
                 {cat.name}
               </Link>
 
-              {/* Mega Menu Dropdown */}
               {activeMenu === cat.name && (
                 <div className="absolute top-full left-0 w-[440px] bg-white shadow-2xl border border-gray-100 rounded-b-md p-6 grid grid-cols-2 gap-6 z-50">
                   {cat.columns.map((col) => (
@@ -159,7 +158,6 @@ export default function Navbar() {
           ))}
         </nav>
 
-        {/* Center-Right: Live Search Bar */}
         <div
           ref={searchRef}
           className="hidden md:block relative flex-1 max-w-md lg:max-w-lg"
@@ -189,7 +187,6 @@ export default function Navbar() {
             )}
           </form>
 
-          {/* Instant Search Dropdown */}
           {searchFocused && query.trim().length >= 2 && (
             <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-sm shadow-xl z-50 overflow-hidden">
               {searching ? (
@@ -245,9 +242,7 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Right: Profile, Wishlist & Bag Actions */}
         <div className="flex items-center gap-5 lg:gap-6 shrink-0">
-          {/* Profile Dropdown */}
           <div
             className="relative"
             onMouseEnter={() => setProfileMenuOpen(true)}
@@ -286,12 +281,13 @@ export default function Navbar() {
                       >
                         <Package className="w-4 h-4" /> My Orders
                       </Link>
-                      {profile?.role === "admin" && (
+                      {canAccessDashboard && (
                         <Link
                           href="/admin"
                           className="flex items-center gap-2 text-[#FF3F6C] font-semibold hover:underline"
                         >
-                          <LayoutDashboard className="w-4 h-4" /> Admin Dashboard
+                          <LayoutDashboard className="w-4 h-4" />{" "}
+                          {dashboardLabel}
                         </Link>
                       )}
                       <button
@@ -321,7 +317,6 @@ export default function Navbar() {
             )}
           </div>
 
-          {/* Wishlist */}
           <Link
             href="/wishlist"
             className="relative flex flex-col items-center text-[#282C3F] hover:text-[#FF3F6C] transition-colors"
@@ -339,7 +334,6 @@ export default function Navbar() {
             </span>
           </Link>
 
-          {/* Shopping Bag */}
           <Link
             href="/cart"
             className="relative flex flex-col items-center text-[#282C3F] hover:text-[#FF3F6C] transition-colors"
@@ -359,7 +353,6 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Search Bar */}
       <div className="md:hidden px-4 pb-3">
         <form onSubmit={handleSearchSubmit} className="relative">
           <Search className="w-4 h-4 text-[#696E79] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -373,7 +366,6 @@ export default function Navbar() {
         </form>
       </div>
 
-      {/* Mobile Slide-Out Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
@@ -427,13 +419,13 @@ export default function Navbar() {
                 >
                   Wishlist ({wishlistCount})
                 </Link>
-                {profile?.role === "admin" && (
+                {canAccessDashboard && (
                   <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
                     className="block text-[#FF3F6C] font-bold"
                   >
-                    Admin Dashboard
+                    {dashboardLabel}
                   </Link>
                 )}
               </div>

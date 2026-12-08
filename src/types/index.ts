@@ -8,9 +8,12 @@ export type ProductCategory =
 
 export type ProductGender = "Men" | "Women" | "Boys" | "Girls" | "Unisex";
 
+export type UserRole = "customer" | "seller" | "admin";
+
 export interface Product {
   id: string;
   slug: string;
+  seller_id?: string | null;
   title: string;
   brand: string;
   description: string;
@@ -48,8 +51,9 @@ export interface UserProfile {
   email: string;
   full_name: string;
   phone: string;
-  role: "customer" | "admin";
+  role: UserRole;
   default_address: ShippingAddress | null;
+  created_at?: string;
 }
 
 export interface CartItem {
@@ -81,6 +85,7 @@ export interface OrderItem {
   id: string;
   order_id: string;
   product_id: string | null;
+  seller_id?: string | null;
   product_title: string;
   product_brand: string;
   product_image: string;

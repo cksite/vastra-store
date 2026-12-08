@@ -54,8 +54,15 @@ type PaymentMethod = "COD" | "UPI" | "CARD";
 export default function CheckoutPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
-  const { user, profile, authLoading, cart, clearCart, refreshProfile, showToast } =
-    useStore();
+  const {
+    user,
+    profile,
+    authLoading,
+    cart,
+    clearCart,
+    refreshProfile,
+    showToast,
+  } = useStore();
 
   const [address, setAddress] = useState<ShippingAddress>({
     full_name: "",
@@ -79,14 +86,12 @@ export default function CheckoutPage() {
   const [simulatingGateway, setSimulatingGateway] = useState(false);
   const [formError, setFormError] = useState("");
 
-  // Protect route
   useEffect(() => {
     if (!authLoading && !user) {
       router.replace("/auth?redirect=/checkout");
     }
   }, [authLoading, user, router]);
 
-  // Pre-fill saved profile address
   useEffect(() => {
     if (profile?.default_address) {
       setAddress(profile.default_address);
@@ -99,7 +104,6 @@ export default function CheckoutPage() {
     }
   }, [profile]);
 
-  // Re-validate coupon stored in session from Cart
   const subtotal = cart.reduce(
     (sum, item) => sum + item.product.price * item.quantity,
     0
@@ -181,14 +185,12 @@ export default function CheckoutPage() {
     setPlacingOrder(true);
 
     try {
-      // Simulate Razorpay Test Mode verification for UPI / Card
       if (paymentMethod !== "COD") {
         setSimulatingGateway(true);
         await new Promise((resolve) => setTimeout(resolve, 1600));
         setSimulatingGateway(false);
       }
 
-      // Optionally save address as default on profile
       if (saveAsDefault) {
         await supabase
           .from("profiles")
@@ -202,60 +204,40 @@ export default function CheckoutPage() {
         await refreshProfile();
       }
 
-      // 1. Create Order record
-      const { data: orderData, error: orderError } = await supabase
-        .from("orders")
-        .insert({
-          user_id: user.id,
-          status: "Order Placed",
-          payment_method: paymentMethod,
-          payment_status: paymentMethod === "COD" ? "Pending" : "Paid",
-          subtotal,
-          discount_amount: couponDiscount,
-          coupon_code: appliedCoupon ? appliedCoupon.code : null,
-          shipping_fee: shippingFee,
-          total_amount: totalAmount,
-          shipping_address: address,
-        })
-        .select("id, order_number")
-        .single();
-
-      if (orderError || !orderData) {
-        throw new Error(orderError?.message || "Failed to create order");
-      }
-
-      // 2. Insert Order Items
-      const orderItemsPayload = cart.map((item) => ({
-        order_id: orderData.id,
+      // Single atomic RPC: verifies live stock, deducts size count, creates order + items, clears DB cart
+      const itemsPayload = cart.map((item) => ({
         product_id: item.product_id,
-        product_title: item.product.title,
-        product_brand: item.product.brand,
-        product_image: item.product.images[0],
         size: item.size,
         quantity: item.quantity,
-        price_at_purchase: item.product.price,
-        mrp_at_purchase: item.product.mrp,
       }));
 
-      const { error: itemsError } = await supabase
-        .from("order_items")
-        .insert(orderItemsPayload);
+      const { data: orderResult, error: rpcError } = await supabase.rpc(
+        "place_order_with_stock",
+        {
+          p_payment_method: paymentMethod,
+          p_payment_status: paymentMethod === "COD" ? "Pending" : "Paid",
+          p_discount_amount: couponDiscount,
+          p_coupon_code: appliedCoupon ? appliedCoupon.code : null,
+          p_shipping_address: address,
+          p_items: itemsPayload,
+        }
+      );
 
-      if (itemsError) {
-        throw new Error(itemsError.message);
+      if (rpcError || !orderResult) {
+        throw new Error(rpcError?.message || "Failed to place order.");
       }
 
-      // 3. Clear cart & applied coupon
       await clearCart();
       sessionStorage.removeItem(COUPON_STORAGE_KEY);
-      showToast(`Order ${orderData.order_number} placed successfully!`);
-      router.replace(`/orders?placed=${orderData.order_number}`);
+      showToast(`Order ${orderResult.order_number} placed successfully!`);
+      router.replace(`/orders?placed=${orderResult.order_number}`);
     } catch (err) {
       setFormError(
         err instanceof Error
           ? err.message
           : "Could not complete your order. Please try again."
       );
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setPlacingOrder(false);
     }
   };
@@ -289,7 +271,6 @@ export default function CheckoutPage() {
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 lg:px-8 py-8">
-      {/* Step Header */}
       <div className="flex items-center justify-center gap-3 text-xs font-extrabold uppercase tracking-widest text-[#7E818C] pb-6 mb-8 border-b border-gray-200">
         <Link href="/cart" className="hover:text-[#282C3F]">
           1. Bag
@@ -312,9 +293,7 @@ export default function CheckoutPage() {
         onSubmit={handlePlaceOrder}
         className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
       >
-        {/* Left Column: Shipping Address + Payment Options */}
         <div className="lg:col-span-7 space-y-8">
-          {/* Shipping Address Card */}
           <section className="border border-gray-200 rounded-sm p-6 bg-white">
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#282C3F] mb-5 flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[#FF3F6C]" /> Delivery Address
@@ -458,7 +437,6 @@ export default function CheckoutPage() {
             </label>
           </section>
 
-          {/* Payment Options Card */}
           <section className="border border-gray-200 rounded-sm p-6 bg-white">
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#282C3F] flex items-center gap-2">
@@ -470,7 +448,6 @@ export default function CheckoutPage() {
             </div>
 
             <div className="space-y-3">
-              {/* Option 1: Cash on Delivery */}
               <div
                 onClick={() => setPaymentMethod("COD")}
                 className={`p-4 border rounded-xs cursor-pointer transition-colors ${
@@ -499,7 +476,6 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Option 2: UPI (Simulated Razorpay Test Mode) */}
               <div
                 onClick={() => setPaymentMethod("UPI")}
                 className={`p-4 border rounded-xs cursor-pointer transition-colors ${
@@ -543,7 +519,6 @@ export default function CheckoutPage() {
                 )}
               </div>
 
-              {/* Option 3: Card (Simulated Razorpay Test Mode) */}
               <div
                 onClick={() => setPaymentMethod("CARD")}
                 className={`p-4 border rounded-xs cursor-pointer transition-colors ${
@@ -606,13 +581,11 @@ export default function CheckoutPage() {
           </section>
         </div>
 
-        {/* Right Column: Order Summary */}
         <div className="lg:col-span-5 border border-gray-200 rounded-sm p-6 bg-white sticky top-24">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#535766] pb-3 border-b border-gray-200 mb-4">
             Order Summary ({cart.reduce((s, i) => s + i.quantity, 0)} Items)
           </h2>
 
-          {/* Mini Item List */}
           <div className="space-y-3 max-h-60 overflow-y-auto pr-1 mb-5">
             {cart.map((item) => (
               <div
@@ -700,7 +673,6 @@ export default function CheckoutPage() {
         </div>
       </form>
 
-      {/* Simulated Razorpay Test Gateway Overlay */}
       {simulatingGateway && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-sm p-8 max-w-sm w-full text-center shadow-2xl">

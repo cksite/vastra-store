@@ -57,17 +57,14 @@ export default function ProductDetailClient({
   const { user, profile, addToCart, toggleWishlist, isInWishlist, showToast } =
     useStore();
 
-  // Gallery & Zoom state
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
 
-  // Size & Cart state
   const [selectedSize, setSelectedSize] = useState<string>("");
   const [sizeError, setSizeError] = useState(false);
   const [addedToBag, setAddedToBag] = useState(false);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
 
-  // Indian Pincode Delivery Checker state
   const [pincode, setPincode] = useState("");
   const [pincodeResult, setPincodeResult] = useState<{
     valid: boolean;
@@ -76,10 +73,8 @@ export default function ProductDetailClient({
     codAvailable?: boolean;
   } | null>(null);
 
-  // Accordions state
   const [openAccordion, setOpenAccordion] = useState<string>("details");
 
-  // Reviews state
   const [reviews, setReviews] = useState<Review[]>(initialReviews);
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewComment, setReviewComment] = useState("");
@@ -94,10 +89,27 @@ export default function ProductDetailClient({
     );
   }, [product.sizes]);
 
+  const totalStock = useMemo(() => {
+    return Object.values(product.sizes || {}).reduce(
+      (sum, qty) => sum + (Number(qty) || 0),
+      0
+    );
+  }, [product.sizes]);
+
+  const isCompletelyOutOfStock = totalStock <= 0;
+
   const handleAddToBag = async () => {
+    if (isCompletelyOutOfStock) {
+      showToast("This product is currently out of stock", "error");
+      return;
+    }
     if (!selectedSize) {
       setSizeError(true);
       showToast("Please select a size first", "error");
+      return;
+    }
+    if ((product.sizes[selectedSize] ?? 0) <= 0) {
+      showToast(`Size ${selectedSize} is out of stock`, "error");
       return;
     }
     setSizeError(false);
@@ -116,7 +128,6 @@ export default function ProductDetailClient({
       return;
     }
 
-    // Metro / Tier-1 pincode prefixes deliver slightly faster
     const firstDigit = Number(cleaned[0]);
     const daysToAdd = [1, 4, 5, 6, 7].includes(firstDigit) ? 3 : 5;
     const estDate = new Date();
@@ -199,7 +210,6 @@ export default function ProductDetailClient({
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 lg:px-8 py-6">
-      {/* Breadcrumb */}
       <nav className="text-xs text-[#7E818C] flex flex-wrap items-center gap-1.5 mb-6">
         <Link href="/" className="hover:text-[#282C3F]">
           Home
@@ -226,11 +236,8 @@ export default function ProductDetailClient({
         </span>
       </nav>
 
-      {/* Main Split Section: Gallery Left + Details Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-        {/* Left: Multi-Angle Image Gallery */}
         <div className="lg:col-span-7">
-          {/* Desktop 2-column Myntra-style gallery + Mobile main slider */}
           <div className="hidden sm:grid grid-cols-2 gap-3">
             {product.images.map((imgUrl, idx) => (
               <button
@@ -257,7 +264,6 @@ export default function ProductDetailClient({
             ))}
           </div>
 
-          {/* Mobile Main Image + Thumbnails */}
           <div className="sm:hidden space-y-3">
             <button
               type="button"
@@ -304,9 +310,7 @@ export default function ProductDetailClient({
           </div>
         </div>
 
-        {/* Right: Product Metadata, Sizing, Pincode & Accordions */}
         <div className="lg:col-span-5">
-          {/* Brand & Title */}
           <div className="border-b border-gray-200 pb-4">
             <h1 className="text-2xl font-extrabold text-[#282C3F]">
               {product.brand}
@@ -315,7 +319,6 @@ export default function ProductDetailClient({
               {product.title}
             </p>
 
-            {/* Rating Pill */}
             <a
               href="#customer-reviews"
               className="inline-flex items-center gap-2 mt-3 px-2.5 py-1 border border-gray-200 hover:border-[#282C3F] rounded-xs text-xs font-bold text-[#282C3F] transition-colors"
@@ -329,7 +332,6 @@ export default function ProductDetailClient({
             </a>
           </div>
 
-          {/* Price Breakdown */}
           <div className="py-4">
             <div className="flex items-baseline flex-wrap gap-2.5">
               <span className="text-2xl font-extrabold text-[#282C3F]">
@@ -353,7 +355,6 @@ export default function ProductDetailClient({
               inclusive of all taxes
             </p>
 
-            {/* Colour Display */}
             <div className="flex items-center gap-2 mt-3 text-xs text-[#535766]">
               <span className="font-bold uppercase text-[#282C3F]">
                 Colour:
@@ -365,6 +366,13 @@ export default function ProductDetailClient({
               <span>{product.color}</span>
             </div>
           </div>
+
+          {/* Out of Stock Alert */}
+          {isCompletelyOutOfStock && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xs text-xs font-extrabold uppercase tracking-wide text-red-700">
+              Currently Out of Stock — Save to Wishlist to check back later.
+            </div>
+          )}
 
           {/* Size Selector */}
           <div className="py-3">
@@ -383,13 +391,13 @@ export default function ProductDetailClient({
 
             {sizeError && (
               <p className="text-xs font-bold text-red-600 mb-2">
-                Please select a size to add this item to your bag.
+                Please select an available size to add this item to your bag.
               </p>
             )}
 
             <div className="flex flex-wrap gap-3">
               {orderedSizes.map((sz) => {
-                const stock = product.sizes[sz] ?? 0;
+                const stock = Number(product.sizes[sz]) || 0;
                 const outOfStock = stock <= 0;
                 const isSelected = selectedSize === sz;
 
@@ -408,15 +416,21 @@ export default function ProductDetailClient({
                           ? "border-gray-200 text-gray-300 bg-gray-50 cursor-not-allowed line-through"
                           : isSelected
                           ? "border-[#FF3F6C] text-[#FF3F6C] bg-[#FFF0F4] ring-1 ring-[#FF3F6C]"
-                          : "border-gray-300 text-[#282C3F] hover:border-[#FF3F6C]"
+                          : "border-gray-300 text-[#282C3F] hover:border-[#FF3F6C] cursor-pointer"
                       }`}
                     >
                       {sz}
                     </button>
-                    {!outOfStock && stock <= 5 && (
-                      <span className="text-[10px] font-bold text-[#FF905A] mt-1">
-                        {stock} left
+                    {outOfStock ? (
+                      <span className="text-[10px] font-bold text-gray-400 mt-1">
+                        Sold out
                       </span>
+                    ) : (
+                      stock <= 5 && (
+                        <span className="text-[10px] font-bold text-[#FF905A] mt-1">
+                          {stock} left
+                        </span>
+                      )
                     )}
                   </div>
                 );
@@ -424,9 +438,17 @@ export default function ProductDetailClient({
             </div>
           </div>
 
-          {/* Action Buttons: Add to Bag & Wishlist */}
+          {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 mt-5 pb-6 border-b border-gray-200">
-            {addedToBag ? (
+            {isCompletelyOutOfStock ? (
+              <button
+                type="button"
+                disabled
+                className="flex-1 flex items-center justify-center gap-2 py-3.5 px-6 bg-gray-300 text-gray-600 text-sm font-extrabold uppercase tracking-wider rounded-xs cursor-not-allowed"
+              >
+                Out of Stock
+              </button>
+            ) : addedToBag ? (
               <Link
                 href="/cart"
                 className="flex-1 flex items-center justify-center gap-2 py-3.5 px-6 bg-[#14958F] hover:bg-[#117e79] text-white text-sm font-extrabold uppercase tracking-wider rounded-xs shadow-sm transition-colors"
@@ -461,7 +483,7 @@ export default function ProductDetailClient({
             </button>
           </div>
 
-          {/* Indian Pincode Delivery Checker */}
+          {/* Indian Pincode Checker */}
           <div className="py-5 border-b border-gray-200">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#282C3F] mb-3">
               <Truck className="w-4 h-4" /> Delivery Options
@@ -527,9 +549,8 @@ export default function ProductDetailClient({
             </div>
           </div>
 
-          {/* Product Details / Material & Care Accordions */}
+          {/* Accordions */}
           <div className="divide-y divide-gray-200">
-            {/* Accordion 1: Product Details */}
             <div>
               <button
                 type="button"
@@ -566,7 +587,6 @@ export default function ProductDetailClient({
               )}
             </div>
 
-            {/* Accordion 2: Material & Care */}
             <div>
               <button
                 type="button"
@@ -594,7 +614,7 @@ export default function ProductDetailClient({
         </div>
       </div>
 
-      {/* Customer Reviews Section */}
+      {/* Customer Reviews */}
       <section
         id="customer-reviews"
         className="mt-14 pt-10 border-t border-gray-200"
@@ -604,7 +624,6 @@ export default function ProductDetailClient({
         </h2>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Left: Overall Rating Summary + Write a Review Form */}
           <div className="lg:col-span-5 space-y-6">
             <div className="flex items-center gap-4 p-5 bg-[#FAFBFC] border border-gray-200 rounded-sm">
               <div className="flex items-center gap-1.5">
@@ -624,7 +643,6 @@ export default function ProductDetailClient({
               </div>
             </div>
 
-            {/* Write Review Form */}
             <div className="p-5 border border-gray-200 rounded-sm">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#282C3F] mb-3">
                 Write a Review
@@ -692,7 +710,6 @@ export default function ProductDetailClient({
             </div>
           </div>
 
-          {/* Right: Customer Reviews List */}
           <div className="lg:col-span-7">
             {reviews.length > 0 ? (
               <div className="divide-y divide-gray-200">
@@ -734,7 +751,6 @@ export default function ProductDetailClient({
         </div>
       </section>
 
-      {/* Similar Products Grid */}
       {similarProducts.length > 0 && (
         <section className="mt-16 pt-10 border-t border-gray-200">
           <h2 className="text-lg sm:text-xl font-extrabold uppercase tracking-wider text-[#282C3F] mb-6">
@@ -748,7 +764,6 @@ export default function ProductDetailClient({
         </section>
       )}
 
-      {/* Click-to-Zoom Lightbox Modal */}
       {zoomOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
@@ -806,7 +821,6 @@ export default function ProductDetailClient({
         </div>
       )}
 
-      {/* Size Chart Modal */}
       {sizeChartOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

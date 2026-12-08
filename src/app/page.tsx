@@ -7,7 +7,7 @@ import DealsStrip from "@/components/DealsStrip";
 import CategoryGrid from "@/components/CategoryGrid";
 import ProductCard from "@/components/ProductCard";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const supabase = await createServerSupabaseClient();
@@ -23,10 +23,8 @@ export default async function HomePage() {
 
   return (
     <div className="pb-8">
-      {/* 1. Auto-Playing Hero Slider */}
       <HeroSlider />
 
-      {/* 2. Promo Strip */}
       <div className="bg-[#282C3F] text-white text-center py-2.5 px-4 text-xs sm:text-sm font-semibold tracking-wide">
         <span className="inline-flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-[#FF3F6C]" />
@@ -36,13 +34,10 @@ export default async function HomePage() {
         </span>
       </div>
 
-      {/* 3. Deals of the Day Strip with Live Countdown */}
       <DealsStrip products={dealsOfTheDay} />
 
-      {/* 4. Shop by Category Grid */}
       <CategoryGrid />
 
-      {/* 5. Trending Now Product Grid */}
       <section className="max-w-[1360px] mx-auto px-4 lg:px-8 mt-16">
         <div className="flex items-end justify-between gap-4 mb-6">
           <div>

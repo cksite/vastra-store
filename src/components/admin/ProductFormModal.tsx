@@ -38,7 +38,7 @@ export default function ProductFormModal({
   onSaved,
 }: ProductFormModalProps) {
   const supabase = useMemo(() => createClient(), []);
-  const { showToast } = useStore();
+  const { user, showToast } = useStore();
   const isEdit = Boolean(product);
 
   const [brand, setBrand] = useState(product?.brand || "");
@@ -79,7 +79,6 @@ export default function ProductFormModal({
       ? Math.round(((numericMrp - numericPrice) / numericMrp) * 100)
       : 0;
 
-  // Real File Upload to Supabase Storage (`product-images` bucket)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -157,6 +156,10 @@ export default function ProductFormModal({
     e.preventDefault();
     setErrorMsg("");
 
+    if (!user) {
+      setErrorMsg("You must be signed in.");
+      return;
+    }
     if (numericMrp <= 0 || numericPrice <= 0) {
       setErrorMsg("MRP and Selling Price must be greater than ₹0.");
       return;
@@ -166,7 +169,9 @@ export default function ProductFormModal({
       return;
     }
     if (images.length === 0) {
-      setErrorMsg("Please upload at least 1 product image (2 recommended for hover swap).");
+      setErrorMsg(
+        "Please upload at least 1 product image (2 recommended for hover swap)."
+      );
       return;
     }
 
@@ -217,6 +222,7 @@ export default function ProductFormModal({
         .from("products")
         .insert({
           ...payload,
+          seller_id: user.id,
           slug: uniqueSlug,
         })
         .select("*")
@@ -243,7 +249,6 @@ export default function ProductFormModal({
         className="bg-white rounded-sm shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-[#FAFBFC]">
           <div>
             <h2 className="text-lg font-extrabold text-[#282C3F]">
@@ -263,7 +268,6 @@ export default function ProductFormModal({
           </button>
         </div>
 
-        {/* Form Body */}
         <form
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto p-6 space-y-6"
@@ -274,7 +278,6 @@ export default function ProductFormModal({
             </div>
           )}
 
-          {/* Product Images Section */}
           <div>
             <label className="block text-xs font-extrabold uppercase tracking-wider text-[#282C3F] mb-2">
               Product Images * (Upload 2+ for Hover Swap)
@@ -309,7 +312,6 @@ export default function ProductFormModal({
                 </div>
               ))}
 
-              {/* File Upload Trigger Tile */}
               <label className="aspect-[3/4] rounded-xs border-2 border-dashed border-gray-300 hover:border-[#FF3F6C] bg-[#FAFBFC] flex flex-col items-center justify-center text-center p-2 cursor-pointer transition-colors">
                 {uploading ? (
                   <Loader2 className="w-6 h-6 text-[#FF3F6C] animate-spin" />
@@ -333,7 +335,6 @@ export default function ProductFormModal({
               </label>
             </div>
 
-            {/* Optional Direct Image URL Input */}
             <div className="flex gap-2">
               <input
                 type="url"
@@ -352,7 +353,6 @@ export default function ProductFormModal({
             </div>
           </div>
 
-          {/* Core Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-[#535766] mb-1">
@@ -430,7 +430,6 @@ export default function ProductFormModal({
               </select>
             </div>
 
-            {/* Colour Name + Hex Picker */}
             <div>
               <label className="block text-xs font-bold text-[#535766] mb-1">
                 Colour &amp; Swatch *
@@ -454,7 +453,6 @@ export default function ProductFormModal({
             </div>
           </div>
 
-          {/* Pricing Row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-[#FAFBFC] border border-gray-200 rounded-xs">
             <div>
               <label className="block text-xs font-bold text-[#535766] mb-1">
@@ -496,7 +494,6 @@ export default function ProductFormModal({
             </div>
           </div>
 
-          {/* Size-Wise Stock Inputs */}
           <div>
             <label className="block text-xs font-extrabold uppercase tracking-wider text-[#282C3F] mb-2">
               Inventory Stock by Size (Set 0 for Out of Stock)
@@ -519,7 +516,6 @@ export default function ProductFormModal({
             </div>
           </div>
 
-          {/* Description & Material */}
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-[#535766] mb-1">
@@ -548,7 +544,6 @@ export default function ProductFormModal({
             </div>
           </div>
 
-          {/* Merchandising Flags */}
           <div className="flex flex-wrap gap-6 pt-1">
             <label className="flex items-center gap-2 text-sm font-semibold text-[#282C3F] cursor-pointer">
               <input
@@ -571,7 +566,6 @@ export default function ProductFormModal({
             </label>
           </div>
 
-          {/* Footer Buttons */}
           <div className="pt-4 border-t border-gray-200 flex items-center justify-end gap-3">
             <button
               type="button"
