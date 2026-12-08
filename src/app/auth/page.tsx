@@ -1,17 +1,23 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Eye, EyeOff, Lock, Mail, User, ArrowRight } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, User, ArrowRight, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
 import { STORE_NAME } from "@/lib/utils";
 
+function getSafeRedirect(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return "/";
+  }
+  return raw;
+}
+
 function AuthFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectPath = searchParams.get("redirect") || "/";
+  const redirectPath = getSafeRedirect(searchParams.get("redirect"));
   const supabase = useMemo(() => createClient(), []);
   const { user, authLoading, showToast } = useStore();
 
@@ -21,14 +27,16 @@ function AuthFormContent() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [infoMsg, setInfoMsg] = useState("");
 
   useEffect(() => {
-    if (!authLoading && user) {
-      router.replace(redirectPath);
+    if (!authLoading && user && !redirecting) {
+      setRedirecting(true);
+      window.location.replace(redirectPath);
     }
-  }, [user, authLoading, router, redirectPath]);
+  }, [user, authLoading, redirectPath, redirecting]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,14 +70,17 @@ function AuthFormContent() {
 
         if (error) {
           setErrorMsg(error.message);
+          setLoading(false);
         } else if (data.session) {
           showToast(`Welcome to ${STORE_NAME}!`);
-          router.replace(redirectPath);
+          setRedirecting(true);
+          window.location.replace(redirectPath);
         } else {
           setInfoMsg(
             "Account created! Please check your email inbox to confirm your account, then sign in."
           );
           setMode("login");
+          setLoading(false);
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -79,14 +90,15 @@ function AuthFormContent() {
 
         if (error) {
           setErrorMsg(error.message);
+          setLoading(false);
         } else {
           showToast("Signed in successfully!");
-          router.replace(redirectPath);
+          setRedirecting(true);
+          window.location.replace(redirectPath);
         }
       }
     } catch {
       setErrorMsg("Something went wrong. Please try again.");
-    } finally {
       setLoading(false);
     }
   };
@@ -108,10 +120,18 @@ function AuthFormContent() {
     }
   };
 
+  if (redirecting || (!authLoading && user)) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3 text-sm font-semibold text-[#282C3F]">
+        <Loader2 className="w-7 h-7 text-[#FF3F6C] animate-spin" />
+        <p>Signing you in...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[80vh] bg-gradient-to-b from-[#FFF0F4] via-white to-white py-12 px-4 flex items-center justify-center">
       <div className="w-full max-w-md bg-white border border-gray-200 rounded-sm shadow-xl overflow-hidden">
-        {/* Top Promotional Banner */}
         <div className="bg-gradient-to-r from-[#FF3F6C] to-[#FF905A] p-6 text-white">
           <p className="text-[11px] font-extrabold uppercase tracking-widest opacity-90">
             {STORE_NAME} Insider Access
@@ -125,7 +145,6 @@ function AuthFormContent() {
           </p>
         </div>
 
-        {/* Mode Tabs */}
         <div className="grid grid-cols-2 border-b border-gray-200 text-xs font-extrabold uppercase tracking-wider">
           <button
             type="button"
@@ -253,7 +272,6 @@ function AuthFormContent() {
             </button>
           </form>
 
-          {/* Divider */}
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-gray-200" />
@@ -263,7 +281,6 @@ function AuthFormContent() {
             </div>
           </div>
 
-          {/* Optional Google OAuth */}
           <button
             type="button"
             onClick={handleGoogleLogin}

@@ -13,6 +13,7 @@ import {
   XCircle,
   ShoppingBag,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
@@ -32,10 +33,11 @@ function OrdersContent() {
   const searchParams = useSearchParams();
   const newlyPlacedOrder = searchParams.get("placed");
   const supabase = useMemo(() => createClient(), []);
-  const { user, authLoading } = useStore();
+  const { user, authLoading, showToast } = useStore();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -60,6 +62,31 @@ function OrdersContent() {
     fetchOrders();
   }, [user, supabase]);
 
+  const handleCancelOrder = async (order: Order) => {
+    const confirmed = window.confirm(
+      `Cancel order ${order.order_number}? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setCancellingId(order.id);
+    const { error } = await supabase.rpc("cancel_my_order", {
+      p_order_id: order.id,
+    });
+    setCancellingId(null);
+
+    if (error) {
+      showToast(error.message || "Could not cancel this order.", "error");
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id ? { ...o, status: "Cancelled" } : o
+      )
+    );
+    showToast(`Order ${order.order_number} cancelled.`, "info");
+  };
+
   if (authLoading || loading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-20 text-center text-sm text-gray-500">
@@ -70,7 +97,6 @@ function OrdersContent() {
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 lg:px-8 py-8">
-      {/* Celebratory Confirmation Banner */}
       {newlyPlacedOrder && (
         <div className="mb-8 p-5 bg-[#F4FFF9] border border-[#14958F] rounded-sm flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -129,6 +155,8 @@ function OrdersContent() {
         <div className="space-y-6">
           {orders.map((order) => {
             const isCancelled = order.status === "Cancelled";
+            const canCancel =
+              order.status === "Order Placed" || order.status === "Packed";
             const currentStepIdx = STATUS_STEPS.findIndex(
               (s) => s.label === order.status
             );
@@ -183,13 +211,31 @@ function OrdersContent() {
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <span className="text-[#7E818C] uppercase block text-[10px] font-bold">
-                      Total Amount
-                    </span>
-                    <span className="text-base font-extrabold text-[#282C3F]">
-                      {formatINR(order.total_amount)}
-                    </span>
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <span className="text-[#7E818C] uppercase block text-[10px] font-bold">
+                        Total Amount
+                      </span>
+                      <span className="text-base font-extrabold text-[#282C3F]">
+                        {formatINR(order.total_amount)}
+                      </span>
+                    </div>
+
+                    {canCancel && (
+                      <button
+                        type="button"
+                        disabled={cancellingId === order.id}
+                        onClick={() => handleCancelOrder(order)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-red-300 text-red-600 hover:bg-red-50 text-xs font-extrabold uppercase tracking-wider rounded-xs transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        {cancellingId === order.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        Cancel Order
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -202,7 +248,6 @@ function OrdersContent() {
                     </div>
                   ) : (
                     <div className="relative">
-                      {/* Progress Track Bar (Desktop) */}
                       <div className="hidden sm:block absolute top-4 left-6 right-6 h-1 bg-gray-200 z-0">
                         <div
                           className="h-full bg-[#14958F] transition-all duration-500"
@@ -252,6 +297,13 @@ function OrdersContent() {
                           );
                         })}
                       </div>
+
+                      {!canCancel && order.status !== "Delivered" && (
+                        <p className="text-[11px] text-[#7E818C] mt-4">
+                          Cancellation is unavailable once an order has been
+                          shipped.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -291,7 +343,6 @@ function OrdersContent() {
                     ))}
                   </div>
 
-                  {/* Shipping Info */}
                   <div className="md:col-span-4 md:border-l md:border-gray-200 md:pl-5 text-xs text-[#535766] space-y-1">
                     <p className="font-extrabold uppercase text-[#282C3F] mb-1.5">
                       Delivering To

@@ -17,6 +17,8 @@ import {
   ArrowRight,
   ShieldCheck,
   RotateCcw,
+  Minus,
+  Plus,
 } from "lucide-react";
 import { Product, Review } from "@/types";
 import { useStore } from "@/context/StoreContext";
@@ -61,6 +63,7 @@ export default function ProductDetailClient({
   const [zoomOpen, setZoomOpen] = useState(false);
 
   const [selectedSize, setSelectedSize] = useState<string>("");
+  const [quantity, setQuantity] = useState<number>(1);
   const [sizeError, setSizeError] = useState(false);
   const [addedToBag, setAddedToBag] = useState(false);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
@@ -98,6 +101,31 @@ export default function ProductDetailClient({
 
   const isCompletelyOutOfStock = totalStock <= 0;
 
+  const selectedSizeStock = selectedSize
+    ? Number(product.sizes[selectedSize]) || 0
+    : 0;
+  const maxAllowedQty = selectedSize
+    ? Math.max(1, Math.min(10, selectedSizeStock))
+    : 10;
+
+  const handleSizeSelect = (sz: string) => {
+    const stock = Number(product.sizes[sz]) || 0;
+    setSelectedSize(sz);
+    setQuantity((prev) => Math.max(1, Math.min(prev, Math.min(10, stock))));
+    setSizeError(false);
+    setAddedToBag(false);
+  };
+
+  const handleDecreaseQty = () => {
+    setQuantity((prev) => Math.max(1, prev - 1));
+    setAddedToBag(false);
+  };
+
+  const handleIncreaseQty = () => {
+    setQuantity((prev) => Math.min(maxAllowedQty, prev + 1));
+    setAddedToBag(false);
+  };
+
   const handleAddToBag = async () => {
     if (isCompletelyOutOfStock) {
       showToast("This product is currently out of stock", "error");
@@ -108,12 +136,13 @@ export default function ProductDetailClient({
       showToast("Please select a size first", "error");
       return;
     }
-    if ((product.sizes[selectedSize] ?? 0) <= 0) {
+    if (selectedSizeStock <= 0) {
       showToast(`Size ${selectedSize} is out of stock`, "error");
       return;
     }
+    const safeQty = Math.max(1, Math.min(quantity, maxAllowedQty));
     setSizeError(false);
-    await addToCart(product, selectedSize, 1);
+    await addToCart(product, selectedSize, safeQty);
     setAddedToBag(true);
   };
 
@@ -367,7 +396,6 @@ export default function ProductDetailClient({
             </div>
           </div>
 
-          {/* Out of Stock Alert */}
           {isCompletelyOutOfStock && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xs text-xs font-extrabold uppercase tracking-wide text-red-700">
               Currently Out of Stock — Save to Wishlist to check back later.
@@ -383,7 +411,7 @@ export default function ProductDetailClient({
               <button
                 type="button"
                 onClick={() => setSizeChartOpen(true)}
-                className="inline-flex items-center gap-1 text-xs font-extrabold uppercase text-[#FF3F6C] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-extrabold uppercase text-[#FF3F6C] hover:underline cursor-pointer"
               >
                 <Ruler className="w-3.5 h-3.5" /> Size Chart
               </button>
@@ -406,11 +434,7 @@ export default function ProductDetailClient({
                     <button
                       type="button"
                       disabled={outOfStock}
-                      onClick={() => {
-                        setSelectedSize(sz);
-                        setSizeError(false);
-                        setAddedToBag(false);
-                      }}
+                      onClick={() => handleSizeSelect(sz)}
                       className={`relative min-w-[50px] h-12 px-3 rounded-full border text-sm font-bold transition-all ${
                         outOfStock
                           ? "border-gray-200 text-gray-300 bg-gray-50 cursor-not-allowed line-through"
@@ -438,6 +462,46 @@ export default function ProductDetailClient({
             </div>
           </div>
 
+          {/* Quantity Selector */}
+          {!isCompletelyOutOfStock && (
+            <div className="py-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#282C3F]">
+                  Quantity
+                </span>
+                {selectedSize && (
+                  <span className="text-xs font-semibold text-[#535766]">
+                    {selectedSizeStock} available in size {selectedSize}
+                  </span>
+                )}
+              </div>
+
+              <div className="inline-flex items-center border border-gray-300 rounded-xs bg-white">
+                <button
+                  type="button"
+                  onClick={handleDecreaseQty}
+                  disabled={quantity <= 1}
+                  aria-label="Decrease quantity"
+                  className="w-10 h-10 flex items-center justify-center text-[#282C3F] hover:bg-gray-100 disabled:text-gray-300 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="w-12 text-center text-sm font-extrabold text-[#282C3F] select-none">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleIncreaseQty}
+                  disabled={quantity >= maxAllowedQty}
+                  aria-label="Increase quantity"
+                  className="w-10 h-10 flex items-center justify-center text-[#282C3F] hover:bg-gray-100 disabled:text-gray-300 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3 mt-5 pb-6 border-b border-gray-200">
             {isCompletelyOutOfStock ? (
@@ -461,7 +525,8 @@ export default function ProductDetailClient({
                 onClick={handleAddToBag}
                 className="flex-1 flex items-center justify-center gap-2 py-3.5 px-6 bg-[#FF3F6C] hover:bg-[#e6325d] text-white text-sm font-extrabold uppercase tracking-wider rounded-xs shadow-sm transition-colors cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4" /> Add to Bag
+                <ShoppingBag className="w-4 h-4" />
+                Add {quantity > 1 ? `${quantity} Items` : "to Bag"}
               </button>
             )}
 
