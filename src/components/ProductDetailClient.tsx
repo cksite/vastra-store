@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -19,11 +19,15 @@ import {
   RotateCcw,
   Minus,
   Plus,
+  Share2,
+  Copy,
+  Check,
+  MessageCircle,
 } from "lucide-react";
 import { Product, Review } from "@/types";
 import { useStore } from "@/context/StoreContext";
 import { createClient } from "@/lib/supabase/client";
-import { formatINR, formatRatingCount } from "@/lib/utils";
+import { formatINR, formatRatingCount, STORE_NAME } from "@/lib/utils";
 import ProductCard from "@/components/ProductCard";
 
 interface ProductDetailClientProps {
@@ -68,6 +72,12 @@ export default function ProductDetailClient({
   const [addedToBag, setAddedToBag] = useState(false);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
 
+  // Share menu state
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [supportsNativeShare, setSupportsNativeShare] = useState(false);
+  const shareRef = useRef<HTMLDivElement>(null);
+
   const [pincode, setPincode] = useState("");
   const [checkingPincode, setCheckingPincode] = useState(false);
   const [pincodeResult, setPincodeResult] = useState<{
@@ -85,6 +95,65 @@ export default function ProductDetailClient({
   const [submittingReview, setSubmittingReview] = useState(false);
 
   const wishlisted = isInWishlist(product.id);
+
+  useEffect(() => {
+    setSupportsNativeShare(typeof navigator !== "undefined" && !!navigator.share);
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (shareRef.current && !shareRef.current.contains(e.target as Node)) {
+        setShareMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const getShareMessage = () => {
+    const discountPart =
+      product.discount_percent > 0 ? ` (${product.discount_percent}% OFF)` : "";
+    return `Check out ${product.brand} ${product.title} for ${formatINR(
+      product.price
+    )}${discountPart} on ${STORE_NAME}!`;
+  };
+
+  const handleShareWhatsApp = () => {
+    const url = window.location.href;
+    const text = `${getShareMessage()}\n${url}`;
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    setShareMenuOpen(false);
+  };
+
+  const handleCopyLink = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      showToast("Product link copied! Paste it anywhere to share.");
+      setTimeout(() => {
+        setCopiedLink(false);
+        setShareMenuOpen(false);
+      }, 1400);
+    } catch {
+      showToast("Could not copy link. Copy it from the address bar.", "error");
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!navigator.share) return;
+    try {
+      await navigator.share({
+        title: `${product.brand} ${product.title}`,
+        text: getShareMessage(),
+        url: window.location.href,
+      });
+      setShareMenuOpen(false);
+    } catch {
+      // User dismissed share sheet
+    }
+  };
 
   const orderedSizes = useMemo(() => {
     const keys = Object.keys(product.sizes || {});
@@ -363,13 +432,68 @@ export default function ProductDetailClient({
         </div>
 
         <div className="lg:col-span-5">
+          {/* Brand, Title & Share Button */}
           <div className="border-b border-gray-200 pb-4">
-            <h1 className="text-2xl font-extrabold text-[#282C3F]">
-              {product.brand}
-            </h1>
-            <p className="text-base sm:text-lg text-[#535766] mt-1">
-              {product.title}
-            </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-extrabold text-[#282C3F]">
+                  {product.brand}
+                </h1>
+                <p className="text-base sm:text-lg text-[#535766] mt-1">
+                  {product.title}
+                </p>
+              </div>
+
+              {/* Share Dropdown */}
+              <div ref={shareRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShareMenuOpen((prev) => !prev)}
+                  aria-label="Share product"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 hover:border-[#FF3F6C] hover:text-[#FF3F6C] rounded-full text-xs font-bold text-[#282C3F] transition-colors cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+
+                {shareMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-52 bg-white border border-gray-200 rounded-sm shadow-xl py-1.5 z-30">
+                    <button
+                      type="button"
+                      onClick={handleShareWhatsApp}
+                      className="w-full px-4 py-2.5 text-left text-xs font-bold text-[#282C3F] hover:bg-[#F5F5F6] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#25D366]" />
+                      Share on WhatsApp
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="w-full px-4 py-2.5 text-left text-xs font-bold text-[#282C3F] hover:bg-[#F5F5F6] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      {copiedLink ? (
+                        <Check className="w-4 h-4 text-[#14958F]" />
+                      ) : (
+                        <Copy className="w-4 h-4 text-[#535766]" />
+                      )}
+                      {copiedLink ? "Link Copied!" : "Copy Product Link"}
+                    </button>
+
+                    {supportsNativeShare && (
+                      <button
+                        type="button"
+                        onClick={handleNativeShare}
+                        className="w-full px-4 py-2.5 text-left text-xs font-bold text-[#282C3F] hover:bg-[#F5F5F6] border-t border-gray-100 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4 text-[#FF3F6C]" />
+                        More Apps...
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
 
             <a
               href="#customer-reviews"
