@@ -69,6 +69,7 @@ export default function ProductDetailClient({
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
 
   const [pincode, setPincode] = useState("");
+  const [checkingPincode, setCheckingPincode] = useState(false);
   const [pincodeResult, setPincodeResult] = useState<{
     valid: boolean;
     message: string;
@@ -146,7 +147,7 @@ export default function ProductDetailClient({
     setAddedToBag(true);
   };
 
-  const handlePincodeCheck = (e: React.FormEvent) => {
+  const handlePincodeCheck = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = pincode.trim();
     if (!/^[1-9][0-9]{5}$/.test(cleaned)) {
@@ -157,23 +158,45 @@ export default function ProductDetailClient({
       return;
     }
 
-    const firstDigit = Number(cleaned[0]);
-    const daysToAdd = [1, 4, 5, 6, 7].includes(firstDigit) ? 3 : 5;
-    const estDate = new Date();
-    estDate.setDate(estDate.getDate() + daysToAdd);
+    setCheckingPincode(true);
+    try {
+      const res = await fetch(`/api/pincode?pin=${cleaned}`);
+      const data = await res.json();
 
-    const formattedDate = estDate.toLocaleDateString("en-IN", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    });
+      if (!data.valid) {
+        setPincodeResult({
+          valid: false,
+          message: data.error || `Delivery unavailable for ${cleaned}.`,
+        });
+      } else {
+        const estDate = new Date();
+        estDate.setDate(estDate.getDate() + (data.estimatedDays || 4));
+        const formattedDate = estDate.toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        });
 
-    setPincodeResult({
-      valid: true,
-      message: `Delivery available to ${cleaned}`,
-      deliveryDate: formattedDate,
-      codAvailable: true,
-    });
+        const locationLabel =
+          data.city && data.state
+            ? `${data.city}, ${data.state} (${cleaned})`
+            : cleaned;
+
+        setPincodeResult({
+          valid: true,
+          message: `Delivery available to ${locationLabel}`,
+          deliveryDate: formattedDate,
+          codAvailable: data.codAvailable,
+        });
+      }
+    } catch {
+      setPincodeResult({
+        valid: false,
+        message: "Could not verify pincode right now. Please try again.",
+      });
+    } finally {
+      setCheckingPincode(false);
+    }
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -548,7 +571,7 @@ export default function ProductDetailClient({
             </button>
           </div>
 
-          {/* Indian Pincode Checker */}
+          {/* Real India Post Pincode Checker */}
           <div className="py-5 border-b border-gray-200">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#282C3F] mb-3">
               <Truck className="w-4 h-4" /> Delivery Options
@@ -571,9 +594,10 @@ export default function ProductDetailClient({
               />
               <button
                 type="submit"
-                className="px-4 py-2.5 text-xs font-extrabold uppercase text-[#FF3F6C] hover:bg-pink-50 transition-colors cursor-pointer"
+                disabled={checkingPincode}
+                className="px-4 py-2.5 text-xs font-extrabold uppercase text-[#FF3F6C] hover:bg-pink-50 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                Check
+                {checkingPincode ? "..." : "Check"}
               </button>
             </form>
 
@@ -582,8 +606,8 @@ export default function ProductDetailClient({
                 <div className="mt-3 space-y-1.5 text-xs text-[#282C3F]">
                   <p className="flex items-center gap-2 font-bold text-[#03A685]">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    Get it by {pincodeResult.deliveryDate} (
-                    {pincodeResult.message})
+                    Get it by {pincodeResult.deliveryDate} —{" "}
+                    {pincodeResult.message}
                   </p>
                   <p className="text-[#535766] pl-6">
                     Pay on delivery (COD) available • Free shipping on orders
@@ -597,7 +621,7 @@ export default function ProductDetailClient({
               )
             ) : (
               <p className="text-[11px] text-[#7E818C] mt-2">
-                Please enter PIN code to check delivery time &amp; Pay on
+                Verified via India Post to check delivery ETA &amp; Pay on
                 Delivery availability
               </p>
             )}

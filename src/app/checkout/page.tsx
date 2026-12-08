@@ -24,29 +24,42 @@ const SHIPPING_FEE = 79;
 const COUPON_STORAGE_KEY = "vastra_applied_coupon";
 
 const INDIAN_STATES = [
+  "Andaman and Nicobar Islands",
   "Andhra Pradesh",
+  "Arunachal Pradesh",
   "Assam",
   "Bihar",
+  "Chandigarh",
   "Chhattisgarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
   "Delhi",
   "Goa",
   "Gujarat",
   "Haryana",
   "Himachal Pradesh",
+  "Jammu and Kashmir",
   "Jharkhand",
   "Karnataka",
   "Kerala",
+  "Ladakh",
+  "Lakshadweep",
   "Madhya Pradesh",
   "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
   "Odisha",
+  "Puducherry",
   "Punjab",
   "Rajasthan",
+  "Sikkim",
   "Tamil Nadu",
   "Telangana",
+  "Tripura",
   "Uttar Pradesh",
   "Uttarakhand",
   "West Bengal",
-  "Other State / UT",
 ];
 
 type PaymentMethod = "COD" | "UPI" | "CARD";
@@ -74,6 +87,11 @@ export default function CheckoutPage() {
     state: "West Bengal",
   });
   const [saveAsDefault, setSaveAsDefault] = useState(true);
+  const [pincodeLookupStatus, setPincodeLookupStatus] = useState<{
+    loading: boolean;
+    message: string;
+    isError?: boolean;
+  }>({ loading: false, message: "" });
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
   const [upiId, setUpiId] = useState("success@razorpay");
@@ -103,6 +121,49 @@ export default function CheckoutPage() {
       }));
     }
   }, [profile]);
+
+  // Auto-fill City & State when a 6-digit Indian pincode is entered
+  const handlePincodeChange = async (rawPin: string) => {
+    const pin = rawPin.replace(/\D/g, "").slice(0, 6);
+    setAddress((prev) => ({ ...prev, pincode: pin }));
+
+    if (pin.length < 6) {
+      setPincodeLookupStatus({ loading: false, message: "" });
+      return;
+    }
+
+    setPincodeLookupStatus({ loading: true, message: "Verifying pincode..." });
+    try {
+      const res = await fetch(`/api/pincode?pin=${pin}`);
+      const data = await res.json();
+
+      if (!data.valid) {
+        setPincodeLookupStatus({
+          loading: false,
+          message: data.error || "Invalid Indian pincode.",
+          isError: true,
+        });
+        return;
+      }
+
+      if (data.city || data.state) {
+        setAddress((prev) => ({
+          ...prev,
+          city: data.city || prev.city,
+          state: INDIAN_STATES.includes(data.state) ? data.state : prev.state,
+          locality: prev.locality || data.locality || "",
+        }));
+        setPincodeLookupStatus({
+          loading: false,
+          message: `Verified: ${data.city}, ${data.state}`,
+        });
+      } else {
+        setPincodeLookupStatus({ loading: false, message: "" });
+      }
+    } catch {
+      setPincodeLookupStatus({ loading: false, message: "" });
+    }
+  };
 
   const subtotal = cart.reduce(
     (sum, item) => sum + item.product.price * item.quantity,
@@ -148,11 +209,14 @@ export default function CheckoutPage() {
   const totalAmount = Math.max(0, subtotal - couponDiscount + shippingFee);
 
   const validateAddress = (): string | null => {
-    if (address.full_name.trim().length < 2) return "Enter receiver's full name.";
+    if (address.full_name.trim().length < 2)
+      return "Enter receiver's full name.";
     if (!/^[6-9]\d{9}$/.test(address.phone.trim()))
       return "Enter a valid 10-digit Indian mobile number.";
     if (!/^[1-9]\d{5}$/.test(address.pincode.trim()))
       return "Enter a valid 6-digit Indian pincode.";
+    if (pincodeLookupStatus.isError)
+      return "Please enter a valid serviceable Indian pincode.";
     if (address.address_line.trim().length < 5)
       return "Enter your house number, street, or building.";
     if (address.city.trim().length < 2) return "Enter your city or district.";
@@ -204,7 +268,6 @@ export default function CheckoutPage() {
         await refreshProfile();
       }
 
-      // Single atomic RPC: verifies live stock, deducts size count, creates order + items, clears DB cart
       const itemsPayload = cart.map((item) => ({
         product_id: item.product_id,
         size: item.size,
@@ -340,7 +403,7 @@ export default function CheckoutPage() {
 
               <div>
                 <label className="block text-xs font-bold text-[#535766] mb-1">
-                  Pincode *
+                  Pincode (Auto-fills City &amp; State) *
                 </label>
                 <input
                   type="text"
@@ -348,15 +411,21 @@ export default function CheckoutPage() {
                   required
                   maxLength={6}
                   value={address.pincode}
-                  onChange={(e) =>
-                    setAddress({
-                      ...address,
-                      pincode: e.target.value.replace(/\D/g, "").slice(0, 6),
-                    })
-                  }
+                  onChange={(e) => handlePincodeChange(e.target.value)}
                   placeholder="700001"
                   className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs px-3.5 py-2.5 text-sm outline-none"
                 />
+                {pincodeLookupStatus.message && (
+                  <p
+                    className={`text-[11px] font-semibold mt-1 ${
+                      pincodeLookupStatus.isError
+                        ? "text-red-600"
+                        : "text-[#03A685]"
+                    }`}
+                  >
+                    {pincodeLookupStatus.message}
+                  </p>
+                )}
               </div>
 
               <div>

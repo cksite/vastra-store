@@ -13,6 +13,7 @@ import {
   X,
   CheckCircle2,
   ShieldCheck,
+  AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
@@ -37,10 +38,47 @@ export default function CartPage() {
     showToast,
   } = useStore();
 
+  const [liveSizesMap, setLiveSizesMap] = useState<
+    Record<string, Record<string, number>>
+  >({});
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [couponError, setCouponError] = useState("");
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+
+  // Fetch up-to-the-second inventory for every product in the bag
+  useEffect(() => {
+    const ids = Array.from(new Set(cart.map((c) => c.product_id)));
+    if (ids.length === 0) return;
+
+    const refreshLiveStock = async () => {
+      const { data } = await supabase
+        .from("products")
+        .select("id, sizes")
+        .in("id", ids);
+
+      if (data) {
+        const nextMap: Record<string, Record<string, number>> = {};
+        for (const row of data) {
+          nextMap[row.id] = (row.sizes as Record<string, number>) || {};
+        }
+        setLiveSizesMap(nextMap);
+      }
+    };
+
+    refreshLiveStock();
+  }, [cart, supabase]);
+
+  const getItemSizes = (productId: string, fallback: Record<string, number>) =>
+    liveSizesMap[productId] || fallback || {};
+
+  const hasStockConflict = useMemo(() => {
+    return cart.some((item) => {
+      const sizes = liveSizesMap[item.product_id] || item.product.sizes || {};
+      const stock = Number(sizes[item.size]) || 0;
+      return stock < item.quantity;
+    });
+  }, [cart, liveSizesMap]);
 
   const totalMrp = cart.reduce(
     (sum, item) => sum + item.product.mrp * item.quantity,
@@ -52,7 +90,6 @@ export default function CartPage() {
   );
   const mrpDiscount = Math.max(0, totalMrp - subtotal);
 
-  // Restore coupon if already applied in this session
   useEffect(() => {
     const savedCode = sessionStorage.getItem(COUPON_STORAGE_KEY);
     if (savedCode && subtotal > 0 && !appliedCoupon) {
@@ -80,7 +117,8 @@ export default function CartPage() {
     if (error || !data) {
       setAppliedCoupon(null);
       sessionStorage.removeItem(COUPON_STORAGE_KEY);
-      if (!silent) setCouponError(`Promo code "${code}" is invalid or expired.`);
+      if (!silent)
+        setCouponError(`Promo code "${code}" is invalid or expired.`);
       return;
     }
 
@@ -114,7 +152,6 @@ export default function CartPage() {
     showToast("Coupon removed", "info");
   };
 
-  // Re-check minimum order amount if cart subtotal changes
   const activeCouponValid =
     appliedCoupon && subtotal >= appliedCoupon.min_order_amount;
 
@@ -135,6 +172,13 @@ export default function CartPage() {
   const totalAmount = Math.max(0, subtotal - couponDiscount + shippingFee);
 
   const handleCheckout = () => {
+    if (hasStockConflict) {
+      showToast(
+        "Please adjust or remove out-of-stock items before checkout.",
+        "error"
+      );
+      return;
+    }
     if (!user) {
       showToast("Please sign in to complete your order", "info");
       router.push("/auth?redirect=/checkout");
@@ -173,7 +217,6 @@ export default function CartPage() {
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 lg:px-8 py-8">
-      {/* Step Header */}
       <div className="flex items-center justify-center gap-3 text-xs font-extrabold uppercase tracking-widest text-[#7E818C] pb-6 mb-8 border-b border-gray-200">
         <span className="text-[#14958F] border-b-2 border-[#14958F] pb-1">
           1. Bag
@@ -185,9 +228,7 @@ export default function CartPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Cart Items */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Free Delivery Progress Banner */}
           <div className="p-3.5 bg-[#F4FFF9] border border-[#C6F6D5] rounded-xs flex items-center gap-3 text-xs font-semibold text-[#282C3F]">
             <Truck className="w-4 h-4 text-[#14958F] shrink-0" />
             {subtotal >= FREE_SHIPPING_THRESHOLD ? (
@@ -207,6 +248,14 @@ export default function CartPage() {
             )}
           </div>
 
+          {hasStockConflict && (
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xs flex items-center gap-2.5 text-xs font-bold text-red-700">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              Some items in your bag exceed current available stock. Please
+              update quantity or remove them to proceed.
+            </div>
+          )}
+
           <div className="flex items-center justify-between pt-2">
             <h1 className="text-base font-extrabold text-[#282C3F]">
               Shopping Bag ({cart.reduce((s, i) => s + i.quantity, 0)} items)
@@ -216,16 +265,33 @@ export default function CartPage() {
             </span>
           </div>
 
-          {/* Item Cards */}
           {cart.map((item) => {
-            const availableSizes = Object.entries(item.product.sizes || {})
-              .filter(([, stock]) => stock > 0)
+            const currentSizes = getItemSizes(
+              item.product_id,
+              item.product.sizes
+            );
+            const sizeStock = Number(currentSizes[item.size]) || 0;
+            const maxQty = Math.min(10, sizeStock);
+            const qtyOptions = Array.from(
+              { length: Math.max(1, maxQty) },
+              (_, idx) => idx + 1
+            );
+
+            const availableSizes = Object.entries(currentSizes)
+              .filter(([, stock]) => Number(stock) > 0)
               .map(([sz]) => sz);
+
+            const isOutOfStock = sizeStock <= 0;
+            const exceedsStock = !isOutOfStock && item.quantity > sizeStock;
 
             return (
               <div
                 key={`${item.product_id}-${item.size}`}
-                className="relative border border-gray-200 rounded-sm p-4 flex gap-4 bg-white"
+                className={`relative border rounded-sm p-4 flex gap-4 bg-white ${
+                  isOutOfStock || exceedsStock
+                    ? "border-red-300 bg-red-50/20"
+                    : "border-gray-200"
+                }`}
               >
                 <Link
                   href={`/products/${item.product.slug}`}
@@ -263,7 +329,34 @@ export default function CartPage() {
                     </button>
                   </div>
 
-                  {/* Size & Qty Controls */}
+                  {/* Live Stock Warning */}
+                  {isOutOfStock ? (
+                    <p className="text-xs font-extrabold text-red-600 mt-2">
+                      Size {item.size} is now Out of Stock — switch size or
+                      remove item.
+                    </p>
+                  ) : exceedsStock ? (
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      <p className="text-xs font-extrabold text-red-600">
+                        Only {sizeStock} left in stock for size {item.size}.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCartQuantity(
+                            item.product_id,
+                            item.size,
+                            sizeStock
+                          )
+                        }
+                        className="text-xs font-bold underline text-[#FF3F6C] cursor-pointer"
+                      >
+                        Set Qty to {sizeStock}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {/* Size & Stock-Capped Qty Controls */}
                   <div className="flex flex-wrap items-center gap-3 mt-3">
                     <label className="inline-flex items-center gap-1.5 bg-[#F5F5F6] px-2.5 py-1 rounded-xs text-xs font-bold text-[#282C3F]">
                       <span>Size:</span>
@@ -278,10 +371,12 @@ export default function CartPage() {
                         }
                         className="bg-transparent outline-none cursor-pointer font-extrabold"
                       >
-                        {(availableSizes.length > 0
-                          ? availableSizes
-                          : [item.size]
-                        ).map((sz) => (
+                        {!availableSizes.includes(item.size) && (
+                          <option value={item.size}>
+                            {item.size} (Sold out)
+                          </option>
+                        )}
+                        {availableSizes.map((sz) => (
                           <option key={sz} value={sz}>
                             {sz}
                           </option>
@@ -289,26 +384,34 @@ export default function CartPage() {
                       </select>
                     </label>
 
-                    <label className="inline-flex items-center gap-1.5 bg-[#F5F5F6] px-2.5 py-1 rounded-xs text-xs font-bold text-[#282C3F]">
-                      <span>Qty:</span>
-                      <select
-                        value={item.quantity}
-                        onChange={(e) =>
-                          updateCartQuantity(
-                            item.product_id,
-                            item.size,
-                            Number(e.target.value)
-                          )
-                        }
-                        className="bg-transparent outline-none cursor-pointer font-extrabold"
-                      >
-                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((qty) => (
-                          <option key={qty} value={qty}>
-                            {qty}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {!isOutOfStock && (
+                      <label className="inline-flex items-center gap-1.5 bg-[#F5F5F6] px-2.5 py-1 rounded-xs text-xs font-bold text-[#282C3F]">
+                        <span>Qty:</span>
+                        <select
+                          value={Math.min(item.quantity, maxQty)}
+                          onChange={(e) =>
+                            updateCartQuantity(
+                              item.product_id,
+                              item.size,
+                              Number(e.target.value)
+                            )
+                          }
+                          className="bg-transparent outline-none cursor-pointer font-extrabold"
+                        >
+                          {qtyOptions.map((qty) => (
+                            <option key={qty} value={qty}>
+                              {qty}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {!isOutOfStock && sizeStock <= 5 && (
+                      <span className="text-[11px] font-bold text-[#FF905A]">
+                        Only {sizeStock} left!
+                      </span>
+                    )}
                   </div>
 
                   {/* Price Row */}
@@ -328,7 +431,6 @@ export default function CartPage() {
                     )}
                   </div>
 
-                  {/* Action Links */}
                   <div className="flex items-center gap-4 mt-3 pt-2.5 border-t border-gray-100 text-[11px] font-bold uppercase text-[#535766]">
                     <button
                       type="button"
@@ -356,9 +458,8 @@ export default function CartPage() {
           })}
         </div>
 
-        {/* Right: Coupons & Price Details */}
+        {/* Right: Coupons & Price Summary */}
         <div className="lg:col-span-5 lg:border-l lg:border-gray-200 lg:pl-8 space-y-6">
-          {/* Coupons Section */}
           <div>
             <p className="text-xs font-extrabold uppercase tracking-wider text-[#535766] mb-3 flex items-center gap-1.5">
               <Tag className="w-4 h-4 text-[#282C3F]" /> Apply Promo Code
@@ -414,7 +515,6 @@ export default function CartPage() {
                   </p>
                 )}
 
-                {/* Quick Apply Pills */}
                 <div className="flex flex-wrap gap-2 mt-3">
                   {[
                     { code: "WELCOME10", hint: "10% off (₹499+)" },
@@ -435,7 +535,6 @@ export default function CartPage() {
             )}
           </div>
 
-          {/* Price Breakdown */}
           <div className="border-t border-gray-200 pt-5">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#535766] mb-4">
               Price Details ({cart.reduce((s, i) => s + i.quantity, 0)} Items)
@@ -480,10 +579,15 @@ export default function CartPage() {
 
             <button
               type="button"
+              disabled={hasStockConflict}
               onClick={handleCheckout}
-              className="w-full mt-6 py-3.5 bg-[#FF3F6C] hover:bg-[#e6325d] text-white text-sm font-extrabold uppercase tracking-wider rounded-xs shadow-sm transition-colors cursor-pointer"
+              className="w-full mt-6 py-3.5 bg-[#FF3F6C] hover:bg-[#e6325d] disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-extrabold uppercase tracking-wider rounded-xs shadow-sm transition-colors cursor-pointer"
             >
-              {user ? "Place Order" : "Login to Place Order"}
+              {hasStockConflict
+                ? "Fix Stock Issues to Continue"
+                : user
+                ? "Place Order"
+                : "Login to Place Order"}
             </button>
 
             <p className="mt-3 text-[11px] text-[#7E818C] flex items-center justify-center gap-1.5">

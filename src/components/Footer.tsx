@@ -53,28 +53,33 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2 text-sm">
               <li>
+                <Link href="/contact" className="hover:text-[#282C3F]">
+                  Contact Us
+                </Link>
+              </li>
+              <li>
                 <Link href="/orders" className="hover:text-[#282C3F]">
                   Track Orders
                 </Link>
               </li>
               <li>
-                <Link href="/cart" className="hover:text-[#282C3F]">
-                  Shipping &amp; COD
+                <Link href="/shipping-policy" className="hover:text-[#282C3F]">
+                  Shipping Policy
                 </Link>
               </li>
               <li>
-                <Link href="/products" className="hover:text-[#282C3F]">
-                  14-Day Easy Returns
+                <Link href="/refund-policy" className="hover:text-[#282C3F]">
+                  Cancellation &amp; Returns
                 </Link>
               </li>
               <li>
-                <Link href="/profile" className="hover:text-[#282C3F]">
-                  My Account
+                <Link href="/privacy-policy" className="hover:text-[#282C3F]">
+                  Privacy Policy
                 </Link>
               </li>
               <li>
-                <Link href="/wishlist" className="hover:text-[#282C3F]">
-                  Saved Wishlist
+                <Link href="/terms" className="hover:text-[#282C3F]">
+                  Terms &amp; Conditions
                 </Link>
               </li>
             </ul>
@@ -117,8 +122,13 @@ export default function Footer() {
         <div className="border-t border-gray-200 mt-10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
           <p>
             In case of any concern,{" "}
-            <span className="font-bold text-[#526CD0]">Contact Us</span> —
-            support@{STORE_NAME.toLowerCase()}.in
+            <Link
+              href="/contact"
+              className="font-bold text-[#526CD0] hover:underline"
+            >
+              Contact Us
+            </Link>{" "}
+            — support@{STORE_NAME.toLowerCase()}.in
           </p>
           <p>
             © {new Date().getFullYear()} {STORE_NAME} Fashion India. All rights
