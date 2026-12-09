@@ -10,6 +10,13 @@ export type ProductGender = "Men" | "Women" | "Boys" | "Girls" | "Unisex";
 
 export type UserRole = "customer" | "seller" | "admin";
 
+export type ReturnStatus =
+  | "None"
+  | "Requested"
+  | "Approved"
+  | "Rejected"
+  | "Refunded";
+
 export interface Product {
   id: string;
   slug: string;
@@ -107,6 +114,8 @@ export interface Order {
   id: string;
   order_number: string;
   user_id: string;
+  seller_id?: string | null;
+  checkout_group_id?: string | null;
   status: OrderStatus;
   payment_method: "COD" | "UPI" | "CARD";
   payment_status: "Pending" | "Paid" | "Failed";
@@ -116,7 +125,15 @@ export interface Order {
   shipping_fee: number;
   total_amount: number;
   shipping_address: ShippingAddress;
+  courier_name?: string | null;
+  tracking_number?: string | null;
+  delivered_at?: string | null;
+  return_status?: ReturnStatus;
+  return_reason?: string | null;
+  return_note?: string | null;
+  return_requested_at?: string | null;
   created_at: string;
+  updated_at?: string;
   order_items?: OrderItem[];
 }
 

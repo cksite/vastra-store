@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
+  Store,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
@@ -122,7 +123,11 @@ export default function CheckoutPage() {
     }
   }, [profile]);
 
-  // Auto-fill City & State when a 6-digit Indian pincode is entered
+  const distinctSellerCount = useMemo(() => {
+    const sellers = new Set(cart.map((c) => c.product.seller_id || "default"));
+    return sellers.size;
+  }, [cart]);
+
   const handlePincodeChange = async (rawPin: string) => {
     const pin = rawPin.replace(/\D/g, "").slice(0, 6);
     setAddress((prev) => ({ ...prev, pincode: pin }));
@@ -290,10 +295,18 @@ export default function CheckoutPage() {
         throw new Error(rpcError?.message || "Failed to place order.");
       }
 
+      const orderNumbers: string[] = Array.isArray(orderResult.order_numbers)
+        ? orderResult.order_numbers
+        : [orderResult.order_number];
+
       await clearCart();
       sessionStorage.removeItem(COUPON_STORAGE_KEY);
-      showToast(`Order ${orderResult.order_number} placed successfully!`);
-      router.replace(`/orders?placed=${orderResult.order_number}`);
+      showToast(
+        orderNumbers.length > 1
+          ? `${orderNumbers.length} seller shipments placed successfully!`
+          : `Order ${orderNumbers[0]} placed successfully!`
+      );
+      router.replace(`/orders?placed=${encodeURIComponent(orderNumbers.join(","))}`);
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -654,6 +667,18 @@ export default function CheckoutPage() {
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#535766] pb-3 border-b border-gray-200 mb-4">
             Order Summary ({cart.reduce((s, i) => s + i.quantity, 0)} Items)
           </h2>
+
+          {distinctSellerCount > 1 && (
+            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xs flex items-start gap-2.5 text-xs text-blue-900">
+              <Store className="w-4 h-4 shrink-0 mt-0.5 text-blue-700" />
+              <span>
+                Your bag contains items from{" "}
+                <strong>{distinctSellerCount} different sellers</strong>. They
+                will ship as separate packages with individual tracking IDs (no
+                extra shipping fee).
+              </span>
+            </div>
+          )}
 
           <div className="space-y-3 max-h-60 overflow-y-auto pr-1 mb-5">
             {cart.map((item) => (

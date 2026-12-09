@@ -14,11 +14,16 @@ import {
   ShoppingBag,
   Sparkles,
   Loader2,
+  FileText,
+  ExternalLink,
+  RotateCcw,
+  X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
-import { Order, OrderStatus } from "@/types";
+import { Order, OrderStatus, ReturnStatus } from "@/types";
 import { formatINR } from "@/lib/utils";
+import { getTrackingUrl, openInvoiceWindow } from "@/lib/documents";
 
 const STATUS_STEPS: { label: OrderStatus; icon: React.ElementType }[] = [
   { label: "Order Placed", icon: CheckCircle2 },
@@ -28,16 +33,48 @@ const STATUS_STEPS: { label: OrderStatus; icon: React.ElementType }[] = [
   { label: "Delivered", icon: Home },
 ];
 
+const RETURN_REASONS = [
+  "Size does not fit (Too tight / Too loose)",
+  "Product is defective or damaged",
+  "Received wrong item or wrong size",
+  "Fabric quality / colour not as expected",
+  "No longer needed",
+];
+
+const RETURN_BADGE_STYLES: Record<Exclude<ReturnStatus, "None">, string> = {
+  Requested: "bg-amber-50 text-amber-800 border-amber-200",
+  Approved: "bg-blue-50 text-blue-800 border-blue-200",
+  Rejected: "bg-red-50 text-red-700 border-red-200",
+  Refunded: "bg-emerald-50 text-emerald-800 border-emerald-200",
+};
+
+function isWithin14Days(dateStr?: string | null): boolean {
+  if (!dateStr) return true;
+  const diffMs = Date.now() - new Date(dateStr).getTime();
+  return diffMs <= 14 * 24 * 60 * 60 * 1000;
+}
+
 function OrdersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const newlyPlacedOrder = searchParams.get("placed");
+  const newlyPlacedRaw = searchParams.get("placed") || "";
+  const newlyPlacedList = newlyPlacedRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const supabase = useMemo(() => createClient(), []);
   const { user, authLoading, showToast } = useStore();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+
+  // Return modal state
+  const [returnModalOrder, setReturnModalOrder] = useState<Order | null>(null);
+  const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
+  const [returnNote, setReturnNote] = useState("");
+  const [submittingReturn, setSubmittingReturn] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -87,6 +124,48 @@ function OrdersContent() {
     showToast(`Order ${order.order_number} cancelled.`, "info");
   };
 
+  const handleDownloadInvoice = (order: Order) => {
+    const opened = openInvoiceWindow(order);
+    if (!opened) {
+      showToast("Please allow pop-ups to view and print your invoice.", "error");
+    }
+  };
+
+  const handleSubmitReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnModalOrder) return;
+
+    setSubmittingReturn(true);
+    const { error } = await supabase.rpc("request_order_return", {
+      p_order_id: returnModalOrder.id,
+      p_reason: returnReason,
+      p_note: returnNote.trim(),
+    });
+    setSubmittingReturn(false);
+
+    if (error) {
+      showToast(error.message || "Could not submit return request.", "error");
+      return;
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === returnModalOrder.id
+          ? {
+              ...o,
+              return_status: "Requested",
+              return_reason: returnReason,
+              return_note: returnNote.trim(),
+              return_requested_at: new Date().toISOString(),
+            }
+          : o
+      )
+    );
+    showToast("Return request submitted! Our seller will review it shortly.");
+    setReturnModalOrder(null);
+    setReturnNote("");
+  };
+
   if (authLoading || loading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-20 text-center text-sm text-gray-500">
@@ -97,17 +176,20 @@ function OrdersContent() {
 
   return (
     <div className="max-w-[1100px] mx-auto px-4 lg:px-8 py-8">
-      {newlyPlacedOrder && (
+      {newlyPlacedList.length > 0 && (
         <div className="mb-8 p-5 bg-[#F4FFF9] border border-[#14958F] rounded-sm flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Sparkles className="w-6 h-6 text-[#14958F] shrink-0 mt-0.5" />
             <div>
               <h2 className="text-base font-extrabold text-[#282C3F]">
-                Order Confirmed! ({newlyPlacedOrder})
+                {newlyPlacedList.length > 1
+                  ? `${newlyPlacedList.length} Shipments Confirmed!`
+                  : `Order Confirmed! (${newlyPlacedList[0]})`}
               </h2>
               <p className="text-xs sm:text-sm text-[#535766] mt-0.5">
-                Thank you for shopping with us. You can track live status
-                updates below.
+                {newlyPlacedList.length > 1
+                  ? `Split by shopkeeper for faster dispatch: ${newlyPlacedList.join(", ")}. Track each package independently below.`
+                  : "Thank you for shopping with us. You can track live status updates and download your invoice below."}
               </p>
             </div>
           </div>
@@ -126,7 +208,7 @@ function OrdersContent() {
             My Orders
           </h1>
           <p className="text-xs sm:text-sm text-[#535766] mt-0.5">
-            Track deliveries and view past purchases
+            Track deliveries, download GST invoices, and manage returns
           </p>
         </div>
         <span className="text-xs font-bold text-[#7E818C]">
@@ -157,6 +239,11 @@ function OrdersContent() {
             const isCancelled = order.status === "Cancelled";
             const canCancel =
               order.status === "Order Placed" || order.status === "Packed";
+            const returnStatus = order.return_status || "None";
+            const canRequestReturn =
+              order.status === "Delivered" &&
+              returnStatus === "None" &&
+              isWithin14Days(order.delivered_at || order.updated_at);
             const currentStepIdx = STATUS_STEPS.findIndex(
               (s) => s.label === order.status
             );
@@ -211,8 +298,8 @@ function OrdersContent() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="text-right mr-2">
                       <span className="text-[#7E818C] uppercase block text-[10px] font-bold">
                         Total Amount
                       </span>
@@ -221,23 +308,108 @@ function OrdersContent() {
                       </span>
                     </div>
 
+                    {!isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadInvoice(order)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-300 text-[#282C3F] hover:border-[#282C3F] bg-white text-xs font-extrabold uppercase tracking-wider rounded-xs transition-colors cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Invoice
+                      </button>
+                    )}
+
                     {canCancel && (
                       <button
                         type="button"
                         disabled={cancellingId === order.id}
                         onClick={() => handleCancelOrder(order)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-red-300 text-red-600 hover:bg-red-50 text-xs font-extrabold uppercase tracking-wider rounded-xs transition-colors disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-red-300 text-red-600 hover:bg-red-50 text-xs font-extrabold uppercase tracking-wider rounded-xs transition-colors disabled:opacity-50 cursor-pointer"
                       >
                         {cancellingId === order.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <XCircle className="w-3.5 h-3.5" />
                         )}
-                        Cancel Order
+                        Cancel
+                      </button>
+                    )}
+
+                    {canRequestReturn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReturnModalOrder(order);
+                          setReturnReason(RETURN_REASONS[0]);
+                          setReturnNote("");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#FF3F6C] text-[#FF3F6C] hover:bg-[#FFF0F4] text-xs font-extrabold uppercase tracking-wider rounded-xs transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Return
                       </button>
                     )}
                   </div>
                 </div>
+
+                {/* Live Courier Tracking Bar */}
+                {!isCancelled && order.tracking_number && (
+                  <div className="px-5 py-3 bg-blue-50/70 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-blue-950">
+                      <Truck className="w-4 h-4 text-blue-700 shrink-0" />
+                      <span>
+                        Shipped via{" "}
+                        <strong>{order.courier_name || "Courier Partner"}</strong>{" "}
+                        · Tracking ID (AWB):{" "}
+                        <code className="bg-white px-1.5 py-0.5 rounded-xs border border-blue-200 font-bold">
+                          {order.tracking_number}
+                        </code>
+                      </span>
+                    </div>
+                    <a
+                      href={getTrackingUrl(
+                        order.courier_name,
+                        order.tracking_number
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-extrabold uppercase text-blue-700 hover:underline"
+                    >
+                      Track Package <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+
+                {/* Return Status Banner */}
+                {returnStatus !== "None" && (
+                  <div
+                    className={`px-5 py-3 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      RETURN_BADGE_STYLES[returnStatus]
+                    }`}
+                  >
+                    <div>
+                      <strong className="uppercase tracking-wide">
+                        Return {returnStatus}
+                      </strong>
+                      {order.return_reason && (
+                        <span> — {order.return_reason}</span>
+                      )}
+                      {order.return_note && (
+                        <span className="block text-[11px] opacity-90 mt-0.5">
+                          Note: {order.return_note}
+                        </span>
+                      )}
+                    </div>
+                    {returnStatus === "Approved" && (
+                      <span className="font-bold">
+                        Pickup will be arranged shortly
+                      </span>
+                    )}
+                    {returnStatus === "Refunded" && (
+                      <span className="font-bold">
+                        Refund processed to original payment mode
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Visual 5-Step Status Tracker */}
                 <div className="px-5 py-6 border-b border-gray-100">
@@ -373,6 +545,88 @@ function OrdersContent() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* 14-Day Return Request Modal */}
+      {returnModalOrder && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setReturnModalOrder(null)}
+        >
+          <div
+            className="bg-white rounded-sm shadow-2xl max-w-md w-full p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
+              <div>
+                <h2 className="text-base font-extrabold text-[#282C3F]">
+                  Request Return — {returnModalOrder.order_number}
+                </h2>
+                <p className="text-xs text-[#7E818C]">
+                  14-Day Easy Return Guarantee
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReturnModalOrder(null)}
+                aria-label="Close modal"
+                className="cursor-pointer"
+              >
+                <X className="w-5 h-5 text-[#282C3F]" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitReturn} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-[#535766] mb-1.5">
+                  Reason for Return *
+                </label>
+                <select
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs px-3 py-2.5 text-sm bg-white outline-none"
+                >
+                  {RETURN_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#535766] mb-1.5">
+                  Additional Details (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={400}
+                  value={returnNote}
+                  onChange={(e) => setReturnNote(e.target.value)}
+                  placeholder="Mention size exchange preference, defect details, or UPI ID for COD refund..."
+                  className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs p-3 text-sm outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReturnModalOrder(null)}
+                  className="px-4 py-2 border border-gray-300 text-xs font-extrabold uppercase text-[#535766] rounded-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReturn}
+                  className="px-5 py-2 bg-[#FF3F6C] hover:bg-[#e6325d] text-white text-xs font-extrabold uppercase tracking-wider rounded-xs disabled:opacity-60 cursor-pointer"
+                >
+                  {submittingReturn ? "Submitting..." : "Submit Return Request"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
