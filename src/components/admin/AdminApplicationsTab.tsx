@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SellerApplication } from "@/types";
+import { triggerEmailNotification } from "@/lib/notifyClient";
 import { useStore } from "@/context/StoreContext";
 
 interface AdminApplicationsTabProps {
@@ -26,9 +27,9 @@ export default function AdminApplicationsTab({
   const supabase = useMemo(() => createClient(), []);
   const { showToast } = useStore();
 
-  const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">(
-    "all"
-  );
+  const [filter, setFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -48,12 +49,18 @@ export default function AdminApplicationsTab({
       return;
     }
 
-    showToast(`Approved "${app.shop_name}" — Seller Panel unlocked!`);
+    triggerEmailNotification({
+      event: "seller_approved",
+      applicationId: app.id,
+    });
+    showToast(`Approved "${app.shop_name}" — Seller Panel unlocked & emailed!`);
     await onUpdated();
   };
 
   const handleReject = async (app: SellerApplication) => {
-    if (!window.confirm(`Reject shopkeeper application for "${app.shop_name}"?`)) {
+    if (
+      !window.confirm(`Reject shopkeeper application for "${app.shop_name}"?`)
+    ) {
       return;
     }
 
@@ -75,7 +82,6 @@ export default function AdminApplicationsTab({
 
   return (
     <div className="space-y-5">
-      {/* Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {(["all", "pending", "approved", "rejected"] as const).map((st) => {

@@ -21,6 +21,7 @@ import {
   openInvoiceWindow,
   openShippingLabelWindow,
 } from "@/lib/documents";
+import { triggerEmailNotification } from "@/lib/notifyClient";
 import { useStore } from "@/context/StoreContext";
 
 interface AdminOrdersTabProps {
@@ -149,6 +150,10 @@ export default function AdminOrdersTab({
           ? new Date().toISOString()
           : order.delivered_at,
     });
+    triggerEmailNotification({
+      event: "order_status_updated",
+      orderId: order.id,
+    });
     showToast(`Order ${order.order_number} updated to "${newStatus}"`);
   };
 
@@ -221,8 +226,12 @@ export default function AdminOrdersTab({
       tracking_number: cleanedAwb,
       status: nextStatus,
     });
+    triggerEmailNotification({
+      event: "order_status_updated",
+      orderId: order.id,
+    });
     showToast(
-      `Saved ${draft.courier} tracking (${cleanedAwb}) & status: ${nextStatus}`
+      `Saved ${draft.courier} tracking (${cleanedAwb}) & emailed customer!`
     );
   };
 
@@ -251,7 +260,11 @@ export default function AdminOrdersTab({
     }
 
     onOrderUpdated({ ...order, return_status: nextReturnStatus });
-    showToast(`Return marked as ${nextReturnStatus}`);
+    triggerEmailNotification({
+      event: "return_status_updated",
+      orderId: order.id,
+    });
+    showToast(`Return marked as ${nextReturnStatus} & customer notified`);
   };
 
   return (

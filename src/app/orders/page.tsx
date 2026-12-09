@@ -24,6 +24,7 @@ import { useStore } from "@/context/StoreContext";
 import { Order, OrderStatus, ReturnStatus } from "@/types";
 import { formatINR } from "@/lib/utils";
 import { getTrackingUrl, openInvoiceWindow } from "@/lib/documents";
+import { triggerEmailNotification } from "@/lib/notifyClient";
 
 const STATUS_STEPS: { label: OrderStatus; icon: React.ElementType }[] = [
   { label: "Order Placed", icon: CheckCircle2 },
@@ -70,7 +71,6 @@ function OrdersContent() {
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  // Return modal state
   const [returnModalOrder, setReturnModalOrder] = useState<Order | null>(null);
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0]);
   const [returnNote, setReturnNote] = useState("");
@@ -121,6 +121,10 @@ function OrdersContent() {
         o.id === order.id ? { ...o, status: "Cancelled" } : o
       )
     );
+    triggerEmailNotification({
+      event: "order_cancelled_by_customer",
+      orderId: order.id,
+    });
     showToast(`Order ${order.order_number} cancelled.`, "info");
   };
 
@@ -148,9 +152,10 @@ function OrdersContent() {
       return;
     }
 
+    const orderId = returnModalOrder.id;
     setOrders((prev) =>
       prev.map((o) =>
-        o.id === returnModalOrder.id
+        o.id === orderId
           ? {
               ...o,
               return_status: "Requested",
@@ -161,6 +166,7 @@ function OrdersContent() {
           : o
       )
     );
+    triggerEmailNotification({ event: "return_requested", orderId });
     showToast("Return request submitted! Our seller will review it shortly.");
     setReturnModalOrder(null);
     setReturnNote("");
@@ -189,7 +195,7 @@ function OrdersContent() {
               <p className="text-xs sm:text-sm text-[#535766] mt-0.5">
                 {newlyPlacedList.length > 1
                   ? `Split by shopkeeper for faster dispatch: ${newlyPlacedList.join(", ")}. Track each package independently below.`
-                  : "Thank you for shopping with us. You can track live status updates and download your invoice below."}
+                  : "Thank you for shopping with us. A confirmation email has been sent and you can track live updates below."}
               </p>
             </div>
           </div>
@@ -253,7 +259,6 @@ function OrdersContent() {
                 key={order.id}
                 className="border border-gray-200 rounded-sm overflow-hidden bg-white shadow-xs"
               >
-                {/* Order Header */}
                 <div className="bg-[#FAFBFC] px-5 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4 text-xs">
                   <div className="flex flex-wrap items-center gap-5">
                     <div>
@@ -350,7 +355,6 @@ function OrdersContent() {
                   </div>
                 </div>
 
-                {/* Live Courier Tracking Bar */}
                 {!isCancelled && order.tracking_number && (
                   <div className="px-5 py-3 bg-blue-50/70 border-b border-blue-100 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 text-blue-950">
@@ -378,7 +382,6 @@ function OrdersContent() {
                   </div>
                 )}
 
-                {/* Return Status Banner */}
                 {returnStatus !== "None" && (
                   <div
                     className={`px-5 py-3 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
@@ -411,7 +414,6 @@ function OrdersContent() {
                   </div>
                 )}
 
-                {/* Visual 5-Step Status Tracker */}
                 <div className="px-5 py-6 border-b border-gray-100">
                   {isCancelled ? (
                     <div className="flex items-center gap-2 text-sm font-bold text-red-600 bg-red-50 px-4 py-3 rounded-xs">
@@ -480,7 +482,6 @@ function OrdersContent() {
                   )}
                 </div>
 
-                {/* Ordered Items & Shipping Address */}
                 <div className="p-5 grid grid-cols-1 md:grid-cols-12 gap-6">
                   <div className="md:col-span-8 space-y-3">
                     {order.order_items?.map((item) => (
@@ -548,7 +549,6 @@ function OrdersContent() {
         </div>
       )}
 
-      {/* 14-Day Return Request Modal */}
       {returnModalOrder && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"

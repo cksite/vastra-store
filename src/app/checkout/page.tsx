@@ -19,6 +19,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
 import { Coupon, ShippingAddress } from "@/types";
 import { formatINR } from "@/lib/utils";
+import { triggerEmailNotification } from "@/lib/notifyClient";
 
 const FREE_SHIPPING_THRESHOLD = 999;
 const SHIPPING_FEE = 79;
@@ -299,6 +300,9 @@ export default function CheckoutPage() {
         ? orderResult.order_numbers
         : [orderResult.order_number];
 
+      // Fire background confirmation & seller alert emails
+      triggerEmailNotification({ event: "order_placed", orderNumbers });
+
       await clearCart();
       sessionStorage.removeItem(COUPON_STORAGE_KEY);
       showToast(
@@ -306,7 +310,9 @@ export default function CheckoutPage() {
           ? `${orderNumbers.length} seller shipments placed successfully!`
           : `Order ${orderNumbers[0]} placed successfully!`
       );
-      router.replace(`/orders?placed=${encodeURIComponent(orderNumbers.join(","))}`);
+      router.replace(
+        `/orders?placed=${encodeURIComponent(orderNumbers.join(","))}`
+      );
     } catch (err) {
       setFormError(
         err instanceof Error
