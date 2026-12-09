@@ -96,8 +96,14 @@ export default function AdminDashboardPage() {
       .select("*")
       .order("created_at", { ascending: false });
 
+    let orderQuery = supabase
+      .from("orders")
+      .select("*, order_items(*)")
+      .order("created_at", { ascending: false });
+
     if (isSeller) {
       productQuery = productQuery.eq("seller_id", user.id);
+      orderQuery = orderQuery.eq("seller_id", user.id);
     }
 
     const [
@@ -110,10 +116,7 @@ export default function AdminDashboardPage() {
       bannersRes,
     ] = await Promise.all([
       productQuery,
-      supabase
-        .from("orders")
-        .select("*, order_items(*)")
-        .order("created_at", { ascending: false }),
+      orderQuery,
       supabase.from("seller_stores").select("*"),
       isAdmin
         ? supabase
@@ -265,11 +268,7 @@ export default function AdminDashboardPage() {
       .filter((o) => o.status !== "Cancelled")
       .reduce((sum, o) => {
         if (isSeller) {
-          const sellerItemsTotal = (o.order_items || []).reduce(
-            (s, item) => s + item.price_at_purchase * item.quantity,
-            0
-          );
-          return sum + sellerItemsTotal;
+          return sum + Math.max(0, o.subtotal - o.discount_amount);
         }
         return sum + o.total_amount;
       }, 0);

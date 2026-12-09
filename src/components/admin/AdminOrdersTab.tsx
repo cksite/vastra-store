@@ -65,7 +65,6 @@ export default function AdminOrdersTab({
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  // Per-order draft state for Courier + AWB Tracking input
   const [trackingDrafts, setTrackingDrafts] = useState<
     Record<string, { courier: string; awb: string }>
   >({});
@@ -121,19 +120,23 @@ export default function AdminOrdersTab({
         ? "Paid"
         : order.payment_status;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({
         status: newStatus,
         payment_status: autoPaymentStatus,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .select("id");
 
     setUpdatingId(null);
 
-    if (error) {
-      showToast(`Failed to update status: ${error.message}`, "error");
+    if (error || !data || data.length === 0) {
+      showToast(
+        error?.message || "Permission denied: you cannot modify this order.",
+        "error"
+      );
       return;
     }
 
@@ -154,18 +157,22 @@ export default function AdminOrdersTab({
     newPaymentStatus: "Pending" | "Paid" | "Failed"
   ) => {
     setUpdatingId(order.id);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({
         payment_status: newPaymentStatus,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .select("id");
 
     setUpdatingId(null);
 
-    if (error) {
-      showToast(`Failed to update payment: ${error.message}`, "error");
+    if (error || !data || data.length === 0) {
+      showToast(
+        error?.message || "Permission denied: you cannot update this payment.",
+        "error"
+      );
       return;
     }
 
@@ -182,13 +189,12 @@ export default function AdminOrdersTab({
     }
 
     setUpdatingId(order.id);
-    // Automatically advance from Order Placed / Packed to Shipped when AWB is saved
     const nextStatus: OrderStatus =
       order.status === "Order Placed" || order.status === "Packed"
         ? "Shipped"
         : order.status;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({
         courier_name: draft.courier,
@@ -196,12 +202,16 @@ export default function AdminOrdersTab({
         status: nextStatus,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .select("id");
 
     setUpdatingId(null);
 
-    if (error) {
-      showToast(`Could not save tracking: ${error.message}`, "error");
+    if (error || !data || data.length === 0) {
+      showToast(
+        error?.message || "Permission denied: you cannot update this shipment.",
+        "error"
+      );
       return;
     }
 
@@ -221,18 +231,22 @@ export default function AdminOrdersTab({
     nextReturnStatus: ReturnStatus
   ) => {
     setUpdatingId(order.id);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({
         return_status: nextReturnStatus,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .select("id");
 
     setUpdatingId(null);
 
-    if (error) {
-      showToast(`Failed to update return: ${error.message}`, "error");
+    if (error || !data || data.length === 0) {
+      showToast(
+        error?.message || "Permission denied: you cannot update this return.",
+        "error"
+      );
       return;
     }
 
@@ -242,7 +256,6 @@ export default function AdminOrdersTab({
 
   return (
     <div className="space-y-5">
-      {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -264,7 +277,11 @@ export default function AdminOrdersTab({
             <option value="ALL">All Orders ({orders.length})</option>
             <option value="RETURNS">
               Return Requests (
-              {orders.filter((o) => o.return_status && o.return_status !== "None").length}
+              {
+                orders.filter(
+                  (o) => o.return_status && o.return_status !== "None"
+                ).length
+              }
               )
             </option>
             {ALL_STATUSES.map((st) => (
@@ -301,13 +318,13 @@ export default function AdminOrdersTab({
         </div>
       )}
 
-      {/* Orders List */}
       {filteredOrders.length === 0 ? (
         <div className="py-16 text-center border border-dashed border-gray-300 rounded-sm bg-white">
           <Package className="w-10 h-10 text-gray-300 mx-auto mb-3" />
           <p className="text-sm font-bold text-[#282C3F]">No orders found</p>
           <p className="text-xs text-[#535766] mt-1">
-            Customer orders placed on checkout will appear here instantly.
+            Orders placed by customers for your products will appear here
+            instantly.
           </p>
         </div>
       ) : (
@@ -321,7 +338,6 @@ export default function AdminOrdersTab({
                 key={order.id}
                 className="border border-gray-200 rounded-sm bg-white overflow-hidden shadow-xs"
               >
-                {/* Top Row: ID, Status Dropdowns & Print Buttons */}
                 <div className="bg-[#FAFBFC] px-5 py-3.5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-4 text-xs">
                     <div>
@@ -352,7 +368,6 @@ export default function AdminOrdersTab({
                     </span>
                   </div>
 
-                  {/* Controls */}
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -407,7 +422,6 @@ export default function AdminOrdersTab({
                   </div>
                 </div>
 
-                {/* Courier & AWB Tracking Bar */}
                 {order.status !== "Cancelled" && (
                   <div className="px-5 py-3 bg-gray-50/70 border-b border-gray-200 flex flex-wrap items-center gap-2.5 text-xs">
                     <span className="font-extrabold uppercase text-[#535766] inline-flex items-center gap-1.5">
@@ -447,7 +461,6 @@ export default function AdminOrdersTab({
                   </div>
                 )}
 
-                {/* Customer Return Request Review Bar */}
                 {returnStatus !== "None" && (
                   <div className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="text-amber-950">
@@ -503,7 +516,6 @@ export default function AdminOrdersTab({
                   </div>
                 )}
 
-                {/* Body: Items + Customer Delivery Details */}
                 <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
                   <div className="lg:col-span-8 space-y-2.5">
                     {order.order_items?.map((item) => (
