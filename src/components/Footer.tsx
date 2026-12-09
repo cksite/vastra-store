@@ -49,9 +49,17 @@ export default function Footer() {
           {/* Column 2 */}
           <div>
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#282C3F] mb-4">
-              Customer Policies
+              Customer &amp; Seller
             </h3>
             <ul className="space-y-2 text-sm">
+              <li>
+                <Link
+                  href="/sell"
+                  className="font-bold text-[#FF3F6C] hover:underline"
+                >
+                  Sell on {STORE_NAME}
+                </Link>
+              </li>
               <li>
                 <Link href="/contact" className="hover:text-[#282C3F]">
                   Contact Us

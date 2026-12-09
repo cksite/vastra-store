@@ -20,15 +20,30 @@ import {
   AlertTriangle,
   Tag,
   Image as ImageIcon,
+  Wallet,
+  Building2,
+  UserPlus,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
-import { Banner, Coupon, Order, Product, UserProfile, UserRole } from "@/types";
+import {
+  Banner,
+  Coupon,
+  Order,
+  Product,
+  SellerApplication,
+  SellerStore,
+  UserProfile,
+  UserRole,
+} from "@/types";
 import { formatINR } from "@/lib/utils";
 import ProductFormModal from "@/components/admin/ProductFormModal";
 import AdminOrdersTab from "@/components/admin/AdminOrdersTab";
 import AdminCouponsTab from "@/components/admin/AdminCouponsTab";
 import AdminBannersTab from "@/components/admin/AdminBannersTab";
+import AdminApplicationsTab from "@/components/admin/AdminApplicationsTab";
+import SellerStoreSettingsTab from "@/components/admin/SellerStoreSettingsTab";
+import AdminPayoutsTab from "@/components/admin/AdminPayoutsTab";
 
 function hasLowOrNoStock(product: Product): boolean {
   const entries = Object.values(product.sizes || {});
@@ -36,18 +51,28 @@ function hasLowOrNoStock(product: Product): boolean {
   return entries.some((qty) => (Number(qty) || 0) <= 3);
 }
 
+type AdminTab =
+  | "products"
+  | "orders"
+  | "payouts"
+  | "store"
+  | "applications"
+  | "coupons"
+  | "banners"
+  | "users";
+
 export default function AdminDashboardPage() {
   const supabase = useMemo(() => createClient(), []);
   const { user, profile, authLoading, showToast } = useStore();
 
-  const [activeTab, setActiveTab] = useState<
-    "products" | "orders" | "coupons" | "banners" | "users"
-  >("products");
+  const [activeTab, setActiveTab] = useState<AdminTab>("products");
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [applications, setApplications] = useState<SellerApplication[]>([]);
+  const [sellerStores, setSellerStores] = useState<SellerStore[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const [productSearch, setProductSearch] = useState("");
@@ -75,36 +100,52 @@ export default function AdminDashboardPage() {
       productQuery = productQuery.eq("seller_id", user.id);
     }
 
-    const [prodRes, ordRes, usersRes, couponsRes, bannersRes] =
-      await Promise.all([
-        productQuery,
-        supabase
-          .from("orders")
-          .select("*, order_items(*)")
-          .order("created_at", { ascending: false }),
-        isAdmin
-          ? supabase
-              .from("profiles")
-              .select("*")
-              .order("created_at", { ascending: false })
-          : Promise.resolve({ data: [] }),
-        isAdmin
-          ? supabase
-              .from("coupons")
-              .select("*")
-              .order("created_at", { ascending: false })
-          : Promise.resolve({ data: [] }),
-        isAdmin
-          ? supabase
-              .from("banners")
-              .select("*")
-              .order("sort_order", { ascending: true })
-          : Promise.resolve({ data: [] }),
-      ]);
+    const [
+      prodRes,
+      ordRes,
+      storesRes,
+      usersRes,
+      appsRes,
+      couponsRes,
+      bannersRes,
+    ] = await Promise.all([
+      productQuery,
+      supabase
+        .from("orders")
+        .select("*, order_items(*)")
+        .order("created_at", { ascending: false }),
+      supabase.from("seller_stores").select("*"),
+      isAdmin
+        ? supabase
+            .from("profiles")
+            .select("*")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("seller_applications")
+            .select("*")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("coupons")
+            .select("*")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("banners")
+            .select("*")
+            .order("sort_order", { ascending: true })
+        : Promise.resolve({ data: [] }),
+    ]);
 
     setProducts((prodRes.data as Product[]) || []);
     setOrders((ordRes.data as Order[]) || []);
+    setSellerStores((storesRes.data as SellerStore[]) || []);
     setAllUsers((usersRes.data as UserProfile[]) || []);
+    setApplications((appsRes.data as SellerApplication[]) || []);
     setCoupons((couponsRes.data as Coupon[]) || []);
     setBanners((bannersRes.data as Banner[]) || []);
     setLoadingData(false);
@@ -117,6 +158,29 @@ export default function AdminDashboardPage() {
       setLoadingData(false);
     }
   }, [authLoading, hasDashboardAccess, fetchDashboardData]);
+
+  const sellerStoresMap = useMemo(() => {
+    const map: Record<string, SellerStore> = {};
+    for (const s of sellerStores) {
+      map[s.seller_id] = s;
+    }
+    return map;
+  }, [sellerStores]);
+
+  const usersMap = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    for (const u of allUsers) {
+      map[u.id] = u;
+    }
+    return map;
+  }, [allUsers]);
+
+  const ownStore = user ? sellerStoresMap[user.id] || null : null;
+
+  const pendingAppsCount = useMemo(
+    () => applications.filter((a) => a.status === "pending").length,
+    [applications]
+  );
 
   const handleDeleteProduct = async (product: Product) => {
     const confirmed = window.confirm(
@@ -256,15 +320,23 @@ export default function AdminDashboardPage() {
           Seller / Admin Access Restricted
         </h1>
         <p className="text-sm text-[#535766] mt-2">
-          Signed in as <strong>{user.email}</strong> (Customer account). Ask the
-          store owner to grant you <strong>Shopkeeper (Seller)</strong> access.
+          Signed in as <strong>{user.email}</strong> (Customer account). Want to
+          sell your clothing collection on our marketplace?
         </p>
-        <Link
-          href="/"
-          className="inline-block mt-6 px-6 py-2.5 border border-gray-300 text-xs font-extrabold uppercase tracking-wider text-[#282C3F] rounded-xs"
-        >
-          Back to Storefront
-        </Link>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/sell"
+            className="px-6 py-2.5 bg-[#FF3F6C] hover:bg-[#e6325d] text-white text-xs font-extrabold uppercase tracking-wider rounded-xs"
+          >
+            Apply as a Shopkeeper
+          </Link>
+          <Link
+            href="/"
+            className="px-6 py-2.5 border border-gray-300 text-xs font-extrabold uppercase tracking-wider text-[#282C3F] rounded-xs"
+          >
+            Back to Storefront
+          </Link>
+        </div>
       </div>
     );
   }
@@ -283,12 +355,14 @@ export default function AdminDashboardPage() {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-[#282C3F]">
-              {isAdmin ? "Super Admin Dashboard" : "Shopkeeper Seller Panel"}
+              {isAdmin
+                ? "Super Admin Dashboard"
+                : ownStore?.shop_name || "Shopkeeper Seller Panel"}
             </h1>
             <p className="text-xs text-[#535766]">
               {isAdmin
-                ? "Manage all shopkeepers, catalog, promo codes, banners & orders"
-                : "Add and manage your own clothing inventory & incoming orders"}
+                ? "Manage shopkeepers, approvals, catalog, promo codes, banners & payouts"
+                : "Manage your clothing inventory, orders, store profile & payouts"}
             </p>
           </div>
         </div>
@@ -360,38 +434,79 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-6 border-b border-gray-200 mb-6">
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-5 border-b border-gray-200 mb-6">
         <button
           type="button"
           onClick={() => setActiveTab("products")}
-          className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
+          className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
             activeTab === "products"
               ? "border-[#FF3F6C] text-[#FF3F6C]"
               : "border-transparent text-[#535766] hover:text-[#282C3F]"
           }`}
         >
-          {isSeller ? "My Products" : "All Products"} ({products.length})
+          {isSeller ? "My Products" : "Products"} ({products.length})
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("orders")}
-          className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
+          className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors cursor-pointer ${
             activeTab === "orders"
               ? "border-[#FF3F6C] text-[#FF3F6C]"
               : "border-transparent text-[#535766] hover:text-[#282C3F]"
           }`}
         >
-          {isSeller ? "My Orders" : "Customer Orders"} ({orders.length})
+          {isSeller ? "My Orders" : "Orders"} ({orders.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("payouts")}
+          className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+            activeTab === "payouts"
+              ? "border-[#FF3F6C] text-[#FF3F6C]"
+              : "border-transparent text-[#535766] hover:text-[#282C3F]"
+          }`}
+        >
+          <Wallet className="w-4 h-4" /> Payouts
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("store")}
+          className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+            activeTab === "store"
+              ? "border-[#FF3F6C] text-[#FF3F6C]"
+              : "border-transparent text-[#535766] hover:text-[#282C3F]"
+          }`}
+        >
+          <Building2 className="w-4 h-4" /> Store Profile
         </button>
 
         {isAdmin && (
           <>
             <button
               type="button"
+              onClick={() => setActiveTab("applications")}
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "applications"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <UserPlus className="w-4 h-4" /> Applications
+              {pendingAppsCount > 0 && (
+                <span className="bg-[#FF3F6C] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
+                  {pendingAppsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab("coupons")}
-              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "coupons"
                   ? "border-[#FF3F6C] text-[#FF3F6C]"
                   : "border-transparent text-[#535766] hover:text-[#282C3F]"
@@ -403,7 +518,7 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab("banners")}
-              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "banners"
                   ? "border-[#FF3F6C] text-[#FF3F6C]"
                   : "border-transparent text-[#535766] hover:text-[#282C3F]"
@@ -415,7 +530,7 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab("users")}
-              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "users"
                   ? "border-[#FF3F6C] text-[#FF3F6C]"
                   : "border-transparent text-[#535766] hover:text-[#282C3F]"
@@ -430,7 +545,6 @@ export default function AdminDashboardPage() {
       {/* Tab 1: Products */}
       {activeTab === "products" && (
         <div className="space-y-4">
-          {/* Low-Stock Alert Strip */}
           {lowStockCount > 0 && (
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xs flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
               <span className="font-bold flex items-center gap-2">
@@ -650,17 +764,59 @@ export default function AdminDashboardPage() {
         />
       )}
 
-      {/* Tab 3: Coupons */}
+      {/* Tab 3: Payouts & Settlements */}
+      {activeTab === "payouts" && (
+        <AdminPayoutsTab
+          orders={orders}
+          isAdmin={isAdmin}
+          sellerStoresMap={sellerStoresMap}
+          usersMap={usersMap}
+          ownStore={ownStore}
+          onGoToStoreSettings={() => setActiveTab("store")}
+          onOrderUpdated={(updated) =>
+            setOrders((prev) =>
+              prev.map((o) => (o.id === updated.id ? updated : o))
+            )
+          }
+        />
+      )}
+
+      {/* Tab 4: Store Profile & Bank/UPI */}
+      {activeTab === "store" && (
+        <SellerStoreSettingsTab
+          store={ownStore}
+          onSaved={(updated) => {
+            setSellerStores((prev) => {
+              const exists = prev.some((s) => s.seller_id === updated.seller_id);
+              return exists
+                ? prev.map((s) =>
+                    s.seller_id === updated.seller_id ? updated : s
+                  )
+                : [...prev, updated];
+            });
+          }}
+        />
+      )}
+
+      {/* Tab 5: Shopkeeper Onboarding Applications (Admin Only) */}
+      {activeTab === "applications" && isAdmin && (
+        <AdminApplicationsTab
+          applications={applications}
+          onUpdated={fetchDashboardData}
+        />
+      )}
+
+      {/* Tab 6: Coupons (Admin Only) */}
       {activeTab === "coupons" && isAdmin && (
         <AdminCouponsTab coupons={coupons} onCouponsChanged={setCoupons} />
       )}
 
-      {/* Tab 4: Dynamic Banners */}
+      {/* Tab 7: Banners (Admin Only) */}
       {activeTab === "banners" && isAdmin && (
         <AdminBannersTab banners={banners} onBannersChanged={setBanners} />
       )}
 
-      {/* Tab 5: Users */}
+      {/* Tab 8: Users (Admin Only) */}
       {activeTab === "users" && isAdmin && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
