@@ -147,6 +147,7 @@ export interface OrderItem {
   quantity: number;
   price_at_purchase: number;
   mrp_at_purchase: number;
+  product?: { slug: string } | { slug: string }[] | null;
 }
 
 export type OrderStatus =
