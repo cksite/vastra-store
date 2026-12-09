@@ -10,26 +10,55 @@ interface SendEmailParams {
   replyTo?: string;
 }
 
+export function getEmailProviderConfig() {
+  const gmailUser = process.env.GMAIL_USER?.trim() || "";
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "") || "";
+  const resendKey = process.env.RESEND_API_KEY?.trim() || "";
+  const emailFrom =
+    process.env.EMAIL_FROM?.trim() || `${STORE_NAME} <onboarding@resend.dev>`;
+
+  const activeProvider: "gmail" | "resend" | "none" =
+    gmailUser && gmailPass ? "gmail" : resendKey ? "resend" : "none";
+
+  return {
+    activeProvider,
+    gmailUserSet: Boolean(gmailUser),
+    gmailPassSet: Boolean(gmailPass),
+    gmailSender: gmailUser || null,
+    resendKeySet: Boolean(resendKey),
+    resendFrom: emailFrom,
+  };
+}
+
 export async function sendEmail({
   to,
   subject,
   html,
   replyTo,
-}: SendEmailParams): Promise<{ sent: boolean; error?: string }> {
+}: SendEmailParams): Promise<{
+  sent: boolean;
+  provider: "gmail" | "resend" | "none";
+  to: string[];
+  error?: string;
+}> {
   const recipients = Array.isArray(to) ? to : [to];
-
-  // Option A: Gmail SMTP (active whenever GMAIL_USER & GMAIL_APP_PASSWORD are set)
   const gmailUser = process.env.GMAIL_USER?.trim();
   const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
 
+  // Option A: Gmail SMTP over explicit SSL port 465 (most reliable on Vercel Serverless)
   if (gmailUser && gmailPass) {
     try {
       const transporter = nodemailer.createTransport({
-        service: "gmail",
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
         auth: {
           user: gmailUser,
           pass: gmailPass,
         },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
       });
 
       await transporter.sendMail({
@@ -40,28 +69,28 @@ export async function sendEmail({
         ...(replyTo ? { replyTo } : {}),
       });
 
-      return { sent: true };
+      return { sent: true, provider: "gmail", to: recipients };
     } catch (err) {
-      console.error("[Email] Gmail SMTP error:", err);
-      return {
-        sent: false,
-        error: err instanceof Error ? err.message : "Gmail SMTP send failed",
-      };
+      const msg =
+        err instanceof Error ? err.message : "Gmail SMTP send failed";
+      console.error("[Email] Gmail SMTP error:", msg);
+      return { sent: false, provider: "gmail", to: recipients, error: msg };
     }
   }
 
-  // Option B: Resend API fallback (for when you switch to a custom domain later)
-  const apiKey = process.env.RESEND_API_KEY;
+  // Option B: Resend API fallback
+  const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
-    console.warn(
-      "[Email] Neither Gmail SMTP nor RESEND_API_KEY is configured — skipping:",
-      subject
-    );
-    return { sent: false, error: "No email provider configured" };
+    return {
+      sent: false,
+      provider: "none",
+      to: recipients,
+      error: "Neither GMAIL_USER/GMAIL_APP_PASSWORD nor RESEND_API_KEY is set.",
+    };
   }
 
   const from =
-    process.env.EMAIL_FROM || `${STORE_NAME} <onboarding@resend.dev>`;
+    process.env.EMAIL_FROM?.trim() || `${STORE_NAME} <onboarding@resend.dev>`;
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -82,16 +111,19 @@ export async function sendEmail({
     if (!res.ok) {
       const errText = await res.text();
       console.error("[Email] Resend API error:", res.status, errText);
-      return { sent: false, error: errText };
+      return {
+        sent: false,
+        provider: "resend",
+        to: recipients,
+        error: `Resend (${res.status}): ${errText}`,
+      };
     }
 
-    return { sent: true };
+    return { sent: true, provider: "resend", to: recipients };
   } catch (err) {
-    console.error("[Email] Network error:", err);
-    return {
-      sent: false,
-      error: err instanceof Error ? err.message : "Unknown email error",
-    };
+    const msg = err instanceof Error ? err.message : "Unknown Resend error";
+    console.error("[Email] Network error:", msg);
+    return { sent: false, provider: "resend", to: recipients, error: msg };
   }
 }
 

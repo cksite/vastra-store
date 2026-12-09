@@ -14,7 +14,25 @@ export function triggerEmailNotification(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     keepalive: true,
+  })
+    .then(async (res) => {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.ok === false) {
+        console.warn("[Vastra Email] Delivery issue:", data || res.status);
+      }
+    })
+    .catch((err) => {
+      console.warn("[Vastra Email] Network error:", err);
+    });
+}
+
+export function triggerStorefrontRevalidate(slug?: string): void {
+  fetch("/api/revalidate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(slug ? { slug } : {}),
+    keepalive: true,
   }).catch(() => {
-    // Non-blocking background notification
+    // Non-blocking cache refresh
   });
 }

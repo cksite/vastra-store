@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createPublicSupabaseClient } from "@/lib/supabase/public";
 import { Banner, Product } from "@/types";
 import HeroSlider from "@/components/HeroSlider";
 import DealsStrip from "@/components/DealsStrip";
 import CategoryGrid from "@/components/CategoryGrid";
 import ProductCard from "@/components/ProductCard";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
-  const supabase = await createServerSupabaseClient();
+  const supabase = createPublicSupabaseClient();
 
   const [{ data: products }, { data: banners }] = await Promise.all([
     supabase

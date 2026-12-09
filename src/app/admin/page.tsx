@@ -1,5 +1,5 @@
 "use client";
-
+import { triggerStorefrontRevalidate } from "@/lib/notifyClient";
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -205,6 +205,7 @@ export default function AdminDashboardPage() {
 
     setProducts((prev) => prev.filter((p) => p.id !== product.id));
     showToast("Product deleted", "info");
+    triggerStorefrontRevalidate(product.slug);
   };
 
   const handleRoleChange = async (
@@ -812,7 +813,10 @@ export default function AdminDashboardPage() {
 
       {/* Tab 7: Banners (Admin Only) */}
       {activeTab === "banners" && isAdmin && (
-        <AdminBannersTab banners={banners} onBannersChanged={setBanners} />
+        <AdminBannersTab banners={banners} onBannersChanged={(next) => {
+            setBanners(next);
+            triggerStorefrontRevalidate();
+          }} />
       )}
 
       {/* Tab 8: Users (Admin Only) */}
@@ -906,6 +910,7 @@ export default function AdminDashboardPage() {
             } else {
               setProducts((prev) => [saved, ...prev]);
             }
+            triggerStorefrontRevalidate(saved.slug);
             setModalOpen(false);
           }}
         />

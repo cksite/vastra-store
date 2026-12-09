@@ -1,9 +1,12 @@
 export const runtime = "nodejs";
+
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import {
   sendEmail,
+  getEmailProviderConfig,
   buildOrderConfirmationEmail,
   buildSellerNewOrderEmail,
   buildOrderStatusEmail,
@@ -14,6 +17,74 @@ import {
 } from "@/lib/email";
 import { Order, ReturnStatus } from "@/types";
 import { STORE_NAME } from "@/lib/utils";
+
+/**
+ * Admin-only diagnostic endpoint:
+ * - Visit /api/emails/notify to inspect env vars & active provider
+ * - Visit /api/emails/notify?test=1 to send a test mail to your admin email
+ * - Visit /api/emails/notify?test=1&to=customer@gmail.com to test customer inbox delivery
+ */
+export async function GET(request: Request) {
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "Login required" }, { status: 401 });
+  }
+
+  const admin = createAdminSupabaseClient();
+  const config = getEmailProviderConfig();
+
+  if (!admin) {
+    return NextResponse.json({
+      ok: false,
+      serviceRoleKeySet: false,
+      ...config,
+      fix: "Add SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables and Redeploy.",
+    });
+  }
+
+  const { data: callerProfile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (callerProfile?.role !== "admin") {
+    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const runTest = searchParams.get("test") === "1";
+  const targetEmail = (searchParams.get("to") || user.email || "").trim();
+
+  if (!runTest) {
+    return NextResponse.json({
+      ok: true,
+      serviceRoleKeySet: true,
+      ...config,
+      hint: "Add ?test=1 (or ?test=1&to=anyemail@gmail.com) to send a live test email.",
+    });
+  }
+
+  const result = await sendEmail({
+    to: targetEmail,
+    subject: `${STORE_NAME} Email Test — Live SMTP Check`,
+    html: `<div style="font-family:sans-serif;padding:20px;">
+      <h2 style="color:#FF3F6C;">${STORE_NAME} Email Delivery Working!</h2>
+      <p>Active provider: <strong>${config.activeProvider.toUpperCase()}</strong></p>
+      <p>Delivered to: <strong>${targetEmail}</strong> at ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
+    </div>`,
+  });
+
+  return NextResponse.json({
+    serviceRoleKeySet: true,
+    ...config,
+    testResult: result,
+  });
+}
 
 export async function POST(request: Request) {
   try {
@@ -28,11 +99,15 @@ export async function POST(request: Request) {
 
     const admin = createAdminSupabaseClient();
     if (!admin) {
-      return NextResponse.json({
-        ok: true,
-        skipped: true,
-        reason: "SUPABASE_SERVICE_ROLE_KEY not configured",
-      });
+      console.error("[Email Notify] Missing SUPABASE_SERVICE_ROLE_KEY");
+      return NextResponse.json(
+        {
+          ok: false,
+          skipped: true,
+          reason: "SUPABASE_SERVICE_ROLE_KEY not configured",
+        },
+        { status: 500 }
+      );
     }
 
     const body = await request.json();
@@ -48,8 +123,9 @@ export async function POST(request: Request) {
 
     const isAdmin = callerProfile?.role === "admin";
 
-    // Helper to resolve profile email & seller store name
-    const getUserEmail = async (uid?: string | null): Promise<string | null> => {
+    const getUserEmail = async (
+      uid?: string | null
+    ): Promise<string | null> => {
       if (!uid) return null;
       const { data } = await admin
         .from("profiles")
@@ -69,8 +145,13 @@ export async function POST(request: Request) {
       return data?.shop_name || STORE_NAME;
     };
 
-    // 1. ORDER PLACED (Customer confirmation + Seller alert per split order)
+    // 1. ORDER PLACED
     if (event === "order_placed") {
+      // Refresh cached storefront stock immediately
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath("/products/[slug]", "page");
+
       const orderNumbers: string[] = Array.isArray(body.orderNumbers)
         ? body.orderNumbers
         : [];
@@ -87,27 +168,35 @@ export async function POST(request: Request) {
       const orders = (ordersData as Order[]) || [];
       const customerEmail = user.email || (await getUserEmail(user.id));
 
-      const tasks: Promise<unknown>[] = [];
-
+      const results = [];
       for (const order of orders) {
         if (customerEmail) {
           const tpl = buildOrderConfirmationEmail(order, siteUrl);
-          tasks.push(sendEmail({ to: customerEmail, ...tpl }));
+          results.push(await sendEmail({ to: customerEmail, ...tpl }));
         }
 
         const sellerEmail = await getUserEmail(order.seller_id);
         if (sellerEmail) {
           const shopName = await getShopName(order.seller_id);
           const sellerTpl = buildSellerNewOrderEmail(order, shopName, siteUrl);
-          tasks.push(sendEmail({ to: sellerEmail, ...sellerTpl }));
+          results.push(await sendEmail({ to: sellerEmail, ...sellerTpl }));
         }
       }
 
-      await Promise.allSettled(tasks);
-      return NextResponse.json({ ok: true, count: orders.length });
+      const failed = results.filter((r) => !r.sent);
+      if (failed.length > 0) {
+        console.error("[Email Notify] order_placed failures:", failed);
+      }
+
+      return NextResponse.json({
+        ok: failed.length === 0,
+        sentCount: results.length - failed.length,
+        failedCount: failed.length,
+        results,
+      });
     }
 
-    // 2. ORDER STATUS / TRACKING UPDATED BY SELLER OR ADMIN
+    // 2. ORDER STATUS / TRACKING UPDATED
     if (event === "order_status_updated") {
       const orderId = String(body.orderId || "");
       const { data: orderData } = await admin
@@ -125,16 +214,28 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
 
-      const customerEmail = await getUserEmail(order.user_id);
-      if (customerEmail) {
-        const tpl = buildOrderStatusEmail(order, order.status, siteUrl);
-        await sendEmail({ to: customerEmail, ...tpl });
+      if (order.status === "Cancelled") {
+        revalidatePath("/");
+        revalidatePath("/products");
+        revalidatePath("/products/[slug]", "page");
       }
-      return NextResponse.json({ ok: true });
+
+      const customerEmail = await getUserEmail(order.user_id);
+      if (!customerEmail) {
+        return NextResponse.json({ ok: false, error: "Customer email missing" });
+      }
+
+      const tpl = buildOrderStatusEmail(order, order.status, siteUrl);
+      const res = await sendEmail({ to: customerEmail, ...tpl });
+      return NextResponse.json({ ok: res.sent, result: res });
     }
 
     // 3. ORDER CANCELLED BY CUSTOMER
     if (event === "order_cancelled_by_customer") {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath("/products/[slug]", "page");
+
       const orderId = String(body.orderId || "");
       const { data: orderData } = await admin
         .from("orders")
@@ -151,29 +252,31 @@ export async function POST(request: Request) {
       const customerEmail = user.email || (await getUserEmail(order.user_id));
       const sellerEmail = await getUserEmail(order.seller_id);
 
-      const tasks: Promise<unknown>[] = [];
+      const results = [];
       if (customerEmail) {
-        tasks.push(
-          sendEmail({
+        results.push(
+          await sendEmail({
             to: customerEmail,
             ...buildOrderCancelledEmail(order, "customer", siteUrl),
           })
         );
       }
       if (sellerEmail && sellerEmail !== customerEmail) {
-        tasks.push(
-          sendEmail({
+        results.push(
+          await sendEmail({
             to: sellerEmail,
             ...buildOrderCancelledEmail(order, "seller", siteUrl),
           })
         );
       }
 
-      await Promise.allSettled(tasks);
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({
+        ok: results.every((r) => r.sent),
+        results,
+      });
     }
 
-    // 4. RETURN REQUESTED BY CUSTOMER -> NOTIFY SELLER
+    // 4. RETURN REQUESTED
     if (event === "return_requested") {
       const orderId = String(body.orderId || "");
       const { data: orderData } = await admin
@@ -189,16 +292,18 @@ export async function POST(request: Request) {
 
       const order = orderData as Order;
       const sellerEmail = await getUserEmail(order.seller_id);
-      if (sellerEmail) {
-        await sendEmail({
-          to: sellerEmail,
-          ...buildReturnRequestedSellerEmail(order, siteUrl),
-        });
+      if (!sellerEmail) {
+        return NextResponse.json({ ok: true, skipped: true });
       }
-      return NextResponse.json({ ok: true });
+
+      const res = await sendEmail({
+        to: sellerEmail,
+        ...buildReturnRequestedSellerEmail(order, siteUrl),
+      });
+      return NextResponse.json({ ok: res.sent, result: res });
     }
 
-    // 5. RETURN APPROVED / REJECTED / REFUNDED -> NOTIFY CUSTOMER
+    // 5. RETURN DECISION
     if (event === "return_status_updated") {
       const orderId = String(body.orderId || "");
       const { data: orderData } = await admin
@@ -217,8 +322,12 @@ export async function POST(request: Request) {
       }
 
       const customerEmail = await getUserEmail(order.user_id);
-      if (customerEmail && order.return_status && order.return_status !== "None") {
-        await sendEmail({
+      if (
+        customerEmail &&
+        order.return_status &&
+        order.return_status !== "None"
+      ) {
+        const res = await sendEmail({
           to: customerEmail,
           ...buildReturnDecisionEmail(
             order,
@@ -226,11 +335,12 @@ export async function POST(request: Request) {
             siteUrl
           ),
         });
+        return NextResponse.json({ ok: res.sent, result: res });
       }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, skipped: true });
     }
 
-    // 6. SHOPKEEPER APPLICATION APPROVED BY SUPER ADMIN
+    // 6. SHOPKEEPER APPROVED
     if (event === "seller_approved") {
       if (!isAdmin) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -251,13 +361,15 @@ export async function POST(request: Request) {
       }
 
       const sellerEmail = await getUserEmail(app.user_id);
-      if (sellerEmail) {
-        await sendEmail({
-          to: sellerEmail,
-          ...buildSellerApprovedEmail(app.owner_name, app.shop_name, siteUrl),
-        });
+      if (!sellerEmail) {
+        return NextResponse.json({ ok: true, skipped: true });
       }
-      return NextResponse.json({ ok: true });
+
+      const res = await sendEmail({
+        to: sellerEmail,
+        ...buildSellerApprovedEmail(app.owner_name, app.shop_name, siteUrl),
+      });
+      return NextResponse.json({ ok: res.sent, result: res });
     }
 
     return NextResponse.json({ error: "Unknown event" }, { status: 400 });
