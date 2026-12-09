@@ -20,7 +20,11 @@ export async function GET(request: Request) {
   if (UUID_REGEX.test(logId)) {
     const admin = createAdminSupabaseClient();
     if (admin) {
-      await admin.rpc("record_email_open", { p_log_id: logId }).catch(() => {});
+      try {
+        await admin.rpc("record_email_open", { p_log_id: logId });
+      } catch {
+        // Non-blocking open tracking
+      }
     }
   }
 

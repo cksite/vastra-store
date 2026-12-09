@@ -70,6 +70,23 @@ function injectEmailTracking(
   return `${withClickTracking}${pixelTag}`;
 }
 
+// async function saveEmailLog(entry: {
+//   id: string;
+//   event_type: string;
+//   order_number: string | null;
+//   recipient_email: string;
+//   subject: string;
+//   provider: string;
+//   status: "sent" | "failed";
+//   error_message: string | null;
+// }) {
+//   const admin = createAdminSupabaseClient();
+//   if (!admin) return;
+//   await admin.from("email_logs").insert(entry).catch((err) => {
+//     console.warn("[Email] Could not write email_logs row:", err);
+//   });
+// }
+
 async function saveEmailLog(entry: {
   id: string;
   event_type: string;
@@ -82,9 +99,14 @@ async function saveEmailLog(entry: {
 }) {
   const admin = createAdminSupabaseClient();
   if (!admin) return;
-  await admin.from("email_logs").insert(entry).catch((err) => {
+  try {
+    const { error } = await admin.from("email_logs").insert(entry);
+    if (error) {
+      console.warn("[Email] Could not write email_logs row:", error.message);
+    }
+  } catch (err) {
     console.warn("[Email] Could not write email_logs row:", err);
-  });
+  }
 }
 
 export async function sendEmail({

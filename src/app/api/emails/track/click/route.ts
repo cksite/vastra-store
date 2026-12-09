@@ -54,9 +54,14 @@ export async function GET(request: Request) {
   if (UUID_REGEX.test(logId)) {
     const admin = createAdminSupabaseClient();
     if (admin) {
-      await admin
-        .rpc("record_email_click", { p_log_id: logId, p_url: safeTarget })
-        .catch(() => {});
+      try {
+        await admin.rpc("record_email_click", {
+          p_log_id: logId,
+          p_url: safeTarget,
+        });
+      } catch {
+        // Non-blocking click tracking
+      }
     }
   }
 
