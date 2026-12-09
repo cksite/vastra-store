@@ -1,3 +1,4 @@
+import nodemailer from "nodemailer";
 import { Order, OrderStatus, ReturnStatus } from "@/types";
 import { formatINR, STORE_NAME } from "@/lib/utils";
 import { getTrackingUrl } from "@/lib/documents";
@@ -15,10 +16,48 @@ export async function sendEmail({
   html,
   replyTo,
 }: SendEmailParams): Promise<{ sent: boolean; error?: string }> {
+  const recipients = Array.isArray(to) ? to : [to];
+
+  // Option A: Gmail SMTP (active whenever GMAIL_USER & GMAIL_APP_PASSWORD are set)
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+
+  if (gmailUser && gmailPass) {
+    try {
+      const transporter = nodemailer.createTransport({
+        service: "gmail",
+        auth: {
+          user: gmailUser,
+          pass: gmailPass,
+        },
+      });
+
+      await transporter.sendMail({
+        from: `${STORE_NAME} <${gmailUser}>`,
+        to: recipients.join(", "),
+        subject,
+        html,
+        ...(replyTo ? { replyTo } : {}),
+      });
+
+      return { sent: true };
+    } catch (err) {
+      console.error("[Email] Gmail SMTP error:", err);
+      return {
+        sent: false,
+        error: err instanceof Error ? err.message : "Gmail SMTP send failed",
+      };
+    }
+  }
+
+  // Option B: Resend API fallback (for when you switch to a custom domain later)
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
-    console.warn("[Email] RESEND_API_KEY is not set — skipping email:", subject);
-    return { sent: false, error: "RESEND_API_KEY not configured" };
+    console.warn(
+      "[Email] Neither Gmail SMTP nor RESEND_API_KEY is configured — skipping:",
+      subject
+    );
+    return { sent: false, error: "No email provider configured" };
   }
 
   const from =
@@ -33,7 +72,7 @@ export async function sendEmail({
       },
       body: JSON.stringify({
         from,
-        to: Array.isArray(to) ? to : [to],
+        to: recipients,
         subject,
         html,
         ...(replyTo ? { reply_to: replyTo } : {}),
