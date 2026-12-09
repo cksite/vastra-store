@@ -18,12 +18,6 @@ import {
 import { Order, ReturnStatus } from "@/types";
 import { STORE_NAME } from "@/lib/utils";
 
-/**
- * Admin-only diagnostic endpoint:
- * - Visit /api/emails/notify to inspect env vars & active provider
- * - Visit /api/emails/notify?test=1 to send a test mail to your admin email
- * - Visit /api/emails/notify?test=1&to=customer@gmail.com to test customer inbox delivery
- */
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -59,24 +53,35 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const runTest = searchParams.get("test") === "1";
   const targetEmail = (searchParams.get("to") || user.email || "").trim();
+  const siteUrl =
+    process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin;
 
   if (!runTest) {
     return NextResponse.json({
       ok: true,
       serviceRoleKeySet: true,
       ...config,
-      hint: "Add ?test=1 (or ?test=1&to=anyemail@gmail.com) to send a live test email.",
+      hint: "Add ?test=1 (or ?test=1&to=anyemail@gmail.com) to send a tracked test email.",
     });
   }
 
   const result = await sendEmail({
     to: targetEmail,
-    subject: `${STORE_NAME} Email Test — Live SMTP Check`,
-    html: `<div style="font-family:sans-serif;padding:20px;">
-      <h2 style="color:#FF3F6C;">${STORE_NAME} Email Delivery Working!</h2>
+    subject: `${STORE_NAME} Email Test — Open & Click Tracking Check`,
+    html: `<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;color:#282C3F;">
+      <h2 style="color:#FF3F6C;">${STORE_NAME} Tracked Email Test</h2>
       <p>Active provider: <strong>${config.activeProvider.toUpperCase()}</strong></p>
       <p>Delivered to: <strong>${targetEmail}</strong> at ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
-    </div>`,
+      <p style="margin-top:20px;">
+        <a href="${siteUrl}/orders" style="display:inline-block;background:#FF3F6C;color:#fff;padding:10px 20px;text-decoration:none;font-weight:700;border-radius:3px;">
+          Click Here to Test Click Tracking
+        </a>
+      </p>
+    </body></html>`,
+    meta: {
+      eventType: "admin_test",
+      siteUrl,
+    },
   });
 
   return NextResponse.json({
@@ -147,7 +152,6 @@ export async function POST(request: Request) {
 
     // 1. ORDER PLACED
     if (event === "order_placed") {
-      // Refresh cached storefront stock immediately
       revalidatePath("/");
       revalidatePath("/products");
       revalidatePath("/products/[slug]", "page");
@@ -172,14 +176,34 @@ export async function POST(request: Request) {
       for (const order of orders) {
         if (customerEmail) {
           const tpl = buildOrderConfirmationEmail(order, siteUrl);
-          results.push(await sendEmail({ to: customerEmail, ...tpl }));
+          results.push(
+            await sendEmail({
+              to: customerEmail,
+              ...tpl,
+              meta: {
+                eventType: "order_placed_customer",
+                orderNumber: order.order_number,
+                siteUrl,
+              },
+            })
+          );
         }
 
         const sellerEmail = await getUserEmail(order.seller_id);
         if (sellerEmail) {
           const shopName = await getShopName(order.seller_id);
           const sellerTpl = buildSellerNewOrderEmail(order, shopName, siteUrl);
-          results.push(await sendEmail({ to: sellerEmail, ...sellerTpl }));
+          results.push(
+            await sendEmail({
+              to: sellerEmail,
+              ...sellerTpl,
+              meta: {
+                eventType: "order_placed_seller",
+                orderNumber: order.order_number,
+                siteUrl,
+              },
+            })
+          );
         }
       }
 
@@ -226,7 +250,15 @@ export async function POST(request: Request) {
       }
 
       const tpl = buildOrderStatusEmail(order, order.status, siteUrl);
-      const res = await sendEmail({ to: customerEmail, ...tpl });
+      const res = await sendEmail({
+        to: customerEmail,
+        ...tpl,
+        meta: {
+          eventType: "order_status_updated",
+          orderNumber: order.order_number,
+          siteUrl,
+        },
+      });
       return NextResponse.json({ ok: res.sent, result: res });
     }
 
@@ -258,6 +290,11 @@ export async function POST(request: Request) {
           await sendEmail({
             to: customerEmail,
             ...buildOrderCancelledEmail(order, "customer", siteUrl),
+            meta: {
+              eventType: "order_cancelled_customer",
+              orderNumber: order.order_number,
+              siteUrl,
+            },
           })
         );
       }
@@ -266,6 +303,11 @@ export async function POST(request: Request) {
           await sendEmail({
             to: sellerEmail,
             ...buildOrderCancelledEmail(order, "seller", siteUrl),
+            meta: {
+              eventType: "order_cancelled_seller",
+              orderNumber: order.order_number,
+              siteUrl,
+            },
           })
         );
       }
@@ -299,6 +341,11 @@ export async function POST(request: Request) {
       const res = await sendEmail({
         to: sellerEmail,
         ...buildReturnRequestedSellerEmail(order, siteUrl),
+        meta: {
+          eventType: "return_requested",
+          orderNumber: order.order_number,
+          siteUrl,
+        },
       });
       return NextResponse.json({ ok: res.sent, result: res });
     }
@@ -334,6 +381,11 @@ export async function POST(request: Request) {
             order.return_status as ReturnStatus,
             siteUrl
           ),
+          meta: {
+            eventType: "return_status_updated",
+            orderNumber: order.order_number,
+            siteUrl,
+          },
         });
         return NextResponse.json({ ok: res.sent, result: res });
       }
@@ -368,6 +420,10 @@ export async function POST(request: Request) {
       const res = await sendEmail({
         to: sellerEmail,
         ...buildSellerApprovedEmail(app.owner_name, app.shop_name, siteUrl),
+        meta: {
+          eventType: "seller_approved",
+          siteUrl,
+        },
       });
       return NextResponse.json({ ok: res.sent, result: res });
     }

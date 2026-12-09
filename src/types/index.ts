@@ -199,3 +199,20 @@ export interface Review {
   verified_purchase: boolean;
   created_at: string;
 }
+
+export interface EmailLog {
+  id: string;
+  event_type: string;
+  order_number: string | null;
+  recipient_email: string;
+  subject: string;
+  provider: string;
+  status: "sent" | "failed";
+  error_message: string | null;
+  opened_at: string | null;
+  open_count: number;
+  clicked_at: string | null;
+  click_count: number;
+  last_clicked_url: string | null;
+  created_at: string;
+}

@@ -1,5 +1,5 @@
 "use client";
-import { triggerStorefrontRevalidate } from "@/lib/notifyClient";
+
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -23,12 +23,14 @@ import {
   Wallet,
   Building2,
   UserPlus,
+  Mail,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
 import {
   Banner,
   Coupon,
+  EmailLog,
   Order,
   Product,
   SellerApplication,
@@ -37,6 +39,7 @@ import {
   UserRole,
 } from "@/types";
 import { formatINR } from "@/lib/utils";
+import { triggerStorefrontRevalidate } from "@/lib/notifyClient";
 import ProductFormModal from "@/components/admin/ProductFormModal";
 import AdminOrdersTab from "@/components/admin/AdminOrdersTab";
 import AdminCouponsTab from "@/components/admin/AdminCouponsTab";
@@ -44,6 +47,7 @@ import AdminBannersTab from "@/components/admin/AdminBannersTab";
 import AdminApplicationsTab from "@/components/admin/AdminApplicationsTab";
 import SellerStoreSettingsTab from "@/components/admin/SellerStoreSettingsTab";
 import AdminPayoutsTab from "@/components/admin/AdminPayoutsTab";
+import AdminEmailsTab from "@/components/admin/AdminEmailsTab";
 
 function hasLowOrNoStock(product: Product): boolean {
   const entries = Object.values(product.sizes || {});
@@ -59,6 +63,7 @@ type AdminTab =
   | "applications"
   | "coupons"
   | "banners"
+  | "emails"
   | "users";
 
 export default function AdminDashboardPage() {
@@ -70,6 +75,7 @@ export default function AdminDashboardPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [applications, setApplications] = useState<SellerApplication[]>([]);
   const [sellerStores, setSellerStores] = useState<SellerStore[]>([]);
@@ -114,6 +120,7 @@ export default function AdminDashboardPage() {
       appsRes,
       couponsRes,
       bannersRes,
+      emailsRes,
     ] = await Promise.all([
       productQuery,
       orderQuery,
@@ -142,6 +149,13 @@ export default function AdminDashboardPage() {
             .select("*")
             .order("sort_order", { ascending: true })
         : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("email_logs")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] }),
     ]);
 
     setProducts((prodRes.data as Product[]) || []);
@@ -151,6 +165,7 @@ export default function AdminDashboardPage() {
     setApplications((appsRes.data as SellerApplication[]) || []);
     setCoupons((couponsRes.data as Coupon[]) || []);
     setBanners((bannersRes.data as Banner[]) || []);
+    setEmailLogs((emailsRes.data as EmailLog[]) || []);
     setLoadingData(false);
   }, [supabase, user, isAdmin, isSeller]);
 
@@ -361,7 +376,7 @@ export default function AdminDashboardPage() {
             </h1>
             <p className="text-xs text-[#535766]">
               {isAdmin
-                ? "Manage shopkeepers, approvals, catalog, promo codes, banners & payouts"
+                ? "Manage shopkeepers, approvals, catalog, promo codes, banners, emails & payouts"
                 : "Manage your clothing inventory, orders, store profile & payouts"}
             </p>
           </div>
@@ -525,6 +540,18 @@ export default function AdminDashboardPage() {
               }`}
             >
               <ImageIcon className="w-4 h-4" /> Banners ({banners.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("emails")}
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "emails"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <Mail className="w-4 h-4" /> Emails ({emailLogs.length})
             </button>
 
             <button
@@ -813,13 +840,21 @@ export default function AdminDashboardPage() {
 
       {/* Tab 7: Banners (Admin Only) */}
       {activeTab === "banners" && isAdmin && (
-        <AdminBannersTab banners={banners} onBannersChanged={(next) => {
+        <AdminBannersTab
+          banners={banners}
+          onBannersChanged={(next) => {
             setBanners(next);
             triggerStorefrontRevalidate();
-          }} />
+          }}
+        />
       )}
 
-      {/* Tab 8: Users (Admin Only) */}
+      {/* Tab 8: Email Logs & Engagement (Admin Only) */}
+      {activeTab === "emails" && isAdmin && (
+        <AdminEmailsTab logs={emailLogs} onRefresh={fetchDashboardData} />
+      )}
+
+      {/* Tab 9: Users (Admin Only) */}
       {activeTab === "users" && isAdmin && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

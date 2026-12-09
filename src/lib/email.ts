@@ -1,13 +1,20 @@
+import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { Order, OrderStatus, ReturnStatus } from "@/types";
 import { formatINR, STORE_NAME } from "@/lib/utils";
 import { getTrackingUrl } from "@/lib/documents";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 interface SendEmailParams {
   to: string | string[];
   subject: string;
   html: string;
   replyTo?: string;
+  meta?: {
+    eventType: string;
+    orderNumber?: string | null;
+    siteUrl?: string;
+  };
 }
 
 export function getEmailProviderConfig() {
@@ -30,23 +37,91 @@ export function getEmailProviderConfig() {
   };
 }
 
+function injectEmailTracking(
+  html: string,
+  logId: string,
+  siteUrl: string
+): string {
+  const base = siteUrl.replace(/\/+$/, "");
+
+  // Rewrite <a href="http(s)://..."> links through our safe click tracker
+  const withClickTracking = html.replace(
+    /(<a\b[^>]*?\bhref=")((https?:\/\/)[^"]+)(")/gi,
+    (_match, prefix: string, rawUrl: string, _proto: string, suffix: string) => {
+      if (rawUrl.includes("/api/emails/track/")) {
+        return `${prefix}${rawUrl}${suffix}`;
+      }
+      const cleanUrl = rawUrl.replace(/&amp;/g, "&");
+      const trackedUrl = `${base}/api/emails/track/click?id=${encodeURIComponent(
+        logId
+      )}&to=${encodeURIComponent(cleanUrl)}`;
+      return `${prefix}${trackedUrl}${suffix}`;
+    }
+  );
+
+  // Append 1x1 transparent open-tracking pixel
+  const pixelTag = `<img src="${base}/api/emails/track/open?id=${encodeURIComponent(
+    logId
+  )}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;opacity:0;" />`;
+
+  if (withClickTracking.includes("</body>")) {
+    return withClickTracking.replace("</body>", `${pixelTag}</body>`);
+  }
+  return `${withClickTracking}${pixelTag}`;
+}
+
+async function saveEmailLog(entry: {
+  id: string;
+  event_type: string;
+  order_number: string | null;
+  recipient_email: string;
+  subject: string;
+  provider: string;
+  status: "sent" | "failed";
+  error_message: string | null;
+}) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) return;
+  await admin.from("email_logs").insert(entry).catch((err) => {
+    console.warn("[Email] Could not write email_logs row:", err);
+  });
+}
+
 export async function sendEmail({
   to,
   subject,
   html,
   replyTo,
+  meta,
 }: SendEmailParams): Promise<{
   sent: boolean;
   provider: "gmail" | "resend" | "none";
   to: string[];
+  logId?: string;
   error?: string;
 }> {
   const recipients = Array.isArray(to) ? to : [to];
+  const logId = crypto.randomUUID();
+
+  const trackingBase = (
+    meta?.siteUrl ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    ""
+  ).trim();
+  const finalHtml = trackingBase
+    ? injectEmailTracking(html, logId, trackingBase)
+    : html;
+
   const gmailUser = process.env.GMAIL_USER?.trim();
   const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
 
-  // Option A: Gmail SMTP over explicit SSL port 465 (most reliable on Vercel Serverless)
+  let sent = false;
+  let provider: "gmail" | "resend" | "none" = "none";
+  let errorMsg: string | undefined;
+
+  // Option A: Gmail SMTP over explicit SSL port 465
   if (gmailUser && gmailPass) {
+    provider = "gmail";
     try {
       const transporter = nodemailer.createTransport({
         host: "smtp.gmail.com",
@@ -65,66 +140,74 @@ export async function sendEmail({
         from: `${STORE_NAME} <${gmailUser}>`,
         to: recipients.join(", "),
         subject,
-        html,
+        html: finalHtml,
         ...(replyTo ? { replyTo } : {}),
       });
 
-      return { sent: true, provider: "gmail", to: recipients };
+      sent = true;
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Gmail SMTP send failed";
-      console.error("[Email] Gmail SMTP error:", msg);
-      return { sent: false, provider: "gmail", to: recipients, error: msg };
+      errorMsg = err instanceof Error ? err.message : "Gmail SMTP send failed";
+      console.error("[Email] Gmail SMTP error:", errorMsg);
+    }
+  } else {
+    // Option B: Resend API fallback
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    if (!apiKey) {
+      errorMsg =
+        "Neither GMAIL_USER/GMAIL_APP_PASSWORD nor RESEND_API_KEY is set.";
+    } else {
+      provider = "resend";
+      const from =
+        process.env.EMAIL_FROM?.trim() || `${STORE_NAME} <onboarding@resend.dev>`;
+
+      try {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from,
+            to: recipients,
+            subject,
+            html: finalHtml,
+            ...(replyTo ? { reply_to: replyTo } : {}),
+          }),
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          errorMsg = `Resend (${res.status}): ${errText}`;
+          console.error("[Email] Resend API error:", errorMsg);
+        } else {
+          sent = true;
+        }
+      } catch (err) {
+        errorMsg = err instanceof Error ? err.message : "Unknown Resend error";
+        console.error("[Email] Network error:", errorMsg);
+      }
     }
   }
 
-  // Option B: Resend API fallback
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      sent: false,
-      provider: "none",
-      to: recipients,
-      error: "Neither GMAIL_USER/GMAIL_APP_PASSWORD nor RESEND_API_KEY is set.",
-    };
-  }
+  await saveEmailLog({
+    id: logId,
+    event_type: meta?.eventType || "general",
+    order_number: meta?.orderNumber || null,
+    recipient_email: recipients.join(", "),
+    subject,
+    provider,
+    status: sent ? "sent" : "failed",
+    error_message: errorMsg || null,
+  });
 
-  const from =
-    process.env.EMAIL_FROM?.trim() || `${STORE_NAME} <onboarding@resend.dev>`;
-
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: recipients,
-        subject,
-        html,
-        ...(replyTo ? { reply_to: replyTo } : {}),
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      console.error("[Email] Resend API error:", res.status, errText);
-      return {
-        sent: false,
-        provider: "resend",
-        to: recipients,
-        error: `Resend (${res.status}): ${errText}`,
-      };
-    }
-
-    return { sent: true, provider: "resend", to: recipients };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown Resend error";
-    console.error("[Email] Network error:", msg);
-    return { sent: false, provider: "resend", to: recipients, error: msg };
-  }
+  return {
+    sent,
+    provider,
+    to: recipients,
+    logId,
+    ...(errorMsg ? { error: errorMsg } : {}),
+  };
 }
 
 function escapeHtml(val: string | number | null | undefined): string {
