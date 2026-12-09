@@ -5,6 +5,7 @@ import Image from "next/image";
 import { X, Upload, Trash2, Plus, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Product, ProductCategory, ProductGender } from "@/types";
+import { compressImageFile } from "@/lib/imageCompression";
 import { useStore } from "@/context/StoreContext";
 
 interface ProductFormModalProps {
@@ -86,16 +87,24 @@ export default function ProductFormModal({
     setUploading(true);
     setErrorMsg("");
     const uploadedUrls: string[] = [];
+    let totalSavedKB = 0;
 
-    for (const file of Array.from(files)) {
-      if (!file.type.startsWith("image/")) {
+    for (const rawFile of Array.from(files)) {
+      if (!rawFile.type.startsWith("image/")) {
         setErrorMsg("Only image files (JPG, PNG, WebP) are allowed.");
         continue;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        setErrorMsg("Each image must be smaller than 5 MB.");
+      if (rawFile.size > 12 * 1024 * 1024) {
+        setErrorMsg("Original image must be smaller than 12 MB.");
         continue;
       }
+
+      const file = await compressImageFile(rawFile, {
+        maxWidth: 1200,
+        maxHeight: 1600,
+        quality: 0.82,
+      });
+      totalSavedKB += Math.max(0, Math.round((rawFile.size - file.size) / 1024));
 
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const filePath = `products/${Date.now()}-${Math.random()
@@ -125,7 +134,11 @@ export default function ProductFormModal({
 
     if (uploadedUrls.length > 0) {
       setImages((prev) => [...prev, ...uploadedUrls]);
-      showToast(`Uploaded ${uploadedUrls.length} image(s) to Supabase Storage`);
+      showToast(
+        totalSavedKB > 20
+          ? `Uploaded ${uploadedUrls.length} image(s) — auto-compressed & saved ${totalSavedKB} KB!`
+          : `Uploaded ${uploadedUrls.length} image(s) to Supabase Storage`
+      );
     }
 
     setUploading(false);
@@ -255,7 +268,8 @@ export default function ProductFormModal({
               {isEdit ? "Edit Product" : "Add New Clothing Product"}
             </h2>
             <p className="text-xs text-[#535766]">
-              Changes go live immediately across Homepage, Filters &amp; Search
+              Photos are auto-compressed for fast loading &amp; WhatsApp
+              previews
             </p>
           </div>
           <button
@@ -321,7 +335,9 @@ export default function ProductFormModal({
                     <span className="text-[11px] font-bold text-[#282C3F]">
                       Upload Photo
                     </span>
-                    <span className="text-[10px] text-[#7E818C]">Max 5MB</span>
+                    <span className="text-[10px] text-[#7E818C]">
+                      Auto-Optimized
+                    </span>
                   </>
                 )}
                 <input

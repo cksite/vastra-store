@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { Product } from "@/types";
+import { Banner, Product } from "@/types";
 import HeroSlider from "@/components/HeroSlider";
 import DealsStrip from "@/components/DealsStrip";
 import CategoryGrid from "@/components/CategoryGrid";
@@ -12,18 +12,26 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const supabase = await createServerSupabaseClient();
 
-  const { data: products } = await supabase
-    .from("products")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const [{ data: products }, { data: banners }] = await Promise.all([
+    supabase
+      .from("products")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("banners")
+      .select("*")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true }),
+  ]);
 
   const allProducts = (products as Product[]) || [];
+  const activeBanners = (banners as Banner[]) || [];
   const dealsOfTheDay = allProducts.filter((p) => p.is_deal_of_day);
   const trendingProducts = allProducts.filter((p) => p.is_trending);
 
   return (
     <div className="pb-8">
-      <HeroSlider />
+      <HeroSlider banners={activeBanners} />
 
       <div className="bg-[#282C3F] text-white text-center py-2.5 px-4 text-xs sm:text-sm font-semibold tracking-wide">
         <span className="inline-flex items-center gap-2">

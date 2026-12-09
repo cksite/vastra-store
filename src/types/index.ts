@@ -17,6 +17,53 @@ export type ReturnStatus =
   | "Rejected"
   | "Refunded";
 
+export interface Banner {
+  id: string;
+  badge: string;
+  headline: string;
+  subheadline: string;
+  cta_label: string;
+  cta_href: string;
+  coupon_hint: string;
+  image_url: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface SellerStore {
+  seller_id: string;
+  shop_name: string;
+  phone: string;
+  pickup_address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  gstin: string;
+  upi_id: string;
+  bank_account_name: string;
+  bank_account_number: string;
+  bank_ifsc: string;
+  commission_percent: number;
+  updated_at?: string;
+}
+
+export interface SellerApplication {
+  id: string;
+  user_id: string;
+  shop_name: string;
+  owner_name: string;
+  phone: string;
+  city: string;
+  state: string;
+  pincode: string;
+  gstin: string;
+  business_note: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -132,6 +179,10 @@ export interface Order {
   return_reason?: string | null;
   return_note?: string | null;
   return_requested_at?: string | null;
+  commission_percent?: number;
+  payout_status?: "Pending" | "Settled";
+  payout_utr?: string | null;
+  payout_settled_at?: string | null;
   created_at: string;
   updated_at?: string;
   order_items?: OrderItem[];

@@ -17,27 +17,41 @@ import {
   ExternalLink,
   Users,
   Store,
+  AlertTriangle,
+  Tag,
+  Image as ImageIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
-import { Order, Product, UserProfile, UserRole } from "@/types";
+import { Banner, Coupon, Order, Product, UserProfile, UserRole } from "@/types";
 import { formatINR } from "@/lib/utils";
 import ProductFormModal from "@/components/admin/ProductFormModal";
 import AdminOrdersTab from "@/components/admin/AdminOrdersTab";
+import AdminCouponsTab from "@/components/admin/AdminCouponsTab";
+import AdminBannersTab from "@/components/admin/AdminBannersTab";
+
+function hasLowOrNoStock(product: Product): boolean {
+  const entries = Object.values(product.sizes || {});
+  if (entries.length === 0) return true;
+  return entries.some((qty) => (Number(qty) || 0) <= 3);
+}
 
 export default function AdminDashboardPage() {
   const supabase = useMemo(() => createClient(), []);
   const { user, profile, authLoading, showToast } = useStore();
 
-  const [activeTab, setActiveTab] = useState<"products" | "orders" | "users">(
-    "products"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "products" | "orders" | "coupons" | "banners" | "users"
+  >("products");
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const [productSearch, setProductSearch] = useState("");
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
   const [userSearch, setUserSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -52,7 +66,6 @@ export default function AdminDashboardPage() {
     if (!user) return;
     setLoadingData(true);
 
-    // Sellers only load their own products; Admins load the entire catalog
     let productQuery = supabase
       .from("products")
       .select("*")
@@ -62,33 +75,38 @@ export default function AdminDashboardPage() {
       productQuery = productQuery.eq("seller_id", user.id);
     }
 
-    const promises: [
-      PromiseLike<{ data: unknown }>,
-      PromiseLike<{ data: unknown }>,
-      PromiseLike<{ data: unknown }> | null
-    ] = [
-      productQuery,
-      supabase
-        .from("orders")
-        .select("*, order_items(*)")
-        .order("created_at", { ascending: false }),
-      isAdmin
-        ? supabase
-            .from("profiles")
-            .select("*")
-            .order("created_at", { ascending: false })
-        : null,
-    ];
-
-    const [prodRes, ordRes, usersRes] = await Promise.all([
-      promises[0],
-      promises[1],
-      promises[2] ?? Promise.resolve({ data: [] }),
-    ]);
+    const [prodRes, ordRes, usersRes, couponsRes, bannersRes] =
+      await Promise.all([
+        productQuery,
+        supabase
+          .from("orders")
+          .select("*, order_items(*)")
+          .order("created_at", { ascending: false }),
+        isAdmin
+          ? supabase
+              .from("profiles")
+              .select("*")
+              .order("created_at", { ascending: false })
+          : Promise.resolve({ data: [] }),
+        isAdmin
+          ? supabase
+              .from("coupons")
+              .select("*")
+              .order("created_at", { ascending: false })
+          : Promise.resolve({ data: [] }),
+        isAdmin
+          ? supabase
+              .from("banners")
+              .select("*")
+              .order("sort_order", { ascending: true })
+          : Promise.resolve({ data: [] }),
+      ]);
 
     setProducts((prodRes.data as Product[]) || []);
     setOrders((ordRes.data as Order[]) || []);
     setAllUsers((usersRes.data as UserProfile[]) || []);
+    setCoupons((couponsRes.data as Coupon[]) || []);
+    setBanners((bannersRes.data as Banner[]) || []);
     setLoadingData(false);
   }, [supabase, user, isAdmin, isSeller]);
 
@@ -122,7 +140,10 @@ export default function AdminDashboardPage() {
     showToast("Product deleted", "info");
   };
 
-  const handleRoleChange = async (targetUser: UserProfile, newRole: UserRole) => {
+  const handleRoleChange = async (
+    targetUser: UserProfile,
+    newRole: UserRole
+  ) => {
     if (targetUser.id === user?.id) {
       showToast("You cannot change your own Super Admin role.", "error");
       return;
@@ -149,15 +170,23 @@ export default function AdminDashboardPage() {
     );
   };
 
+  const lowStockCount = useMemo(
+    () => products.filter(hasLowOrNoStock).length,
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) =>
-      `${p.brand} ${p.title} ${p.category} ${p.sub_category}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [products, productSearch]);
+    return products.filter((p) => {
+      if (onlyLowStock && !hasLowOrNoStock(p)) return false;
+      if (q) {
+        return `${p.brand} ${p.title} ${p.category} ${p.sub_category}`
+          .toLowerCase()
+          .includes(q);
+      }
+      return true;
+    });
+  }, [products, productSearch, onlyLowStock]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -167,7 +196,6 @@ export default function AdminDashboardPage() {
     );
   }, [allUsers, userSearch]);
 
-  // For sellers, sum only their own sold items; for admin, sum full order totals
   const totalRevenue = useMemo(() => {
     return orders
       .filter((o) => o.status !== "Cancelled")
@@ -259,7 +287,7 @@ export default function AdminDashboardPage() {
             </h1>
             <p className="text-xs text-[#535766]">
               {isAdmin
-                ? "Manage all shopkeepers, full store catalog & customer orders"
+                ? "Manage all shopkeepers, catalog, promo codes, banners & orders"
                 : "Add and manage your own clothing inventory & incoming orders"}
             </p>
           </div>
@@ -316,13 +344,19 @@ export default function AdminDashboardPage() {
 
         <div className="p-5 bg-white border border-gray-200 rounded-sm">
           <div className="flex items-center justify-between text-[#7E818C] text-xs font-bold uppercase">
-            <span>{isSeller ? "Your Listings" : "Catalog Size"}</span>
-            <Package className="w-4 h-4 text-[#526CD0]" />
+            <span>Low-Stock Alerts</span>
+            <AlertTriangle
+              className={`w-4 h-4 ${
+                lowStockCount > 0 ? "text-amber-600" : "text-[#03A685]"
+              }`}
+            />
           </div>
           <p className="text-2xl font-extrabold text-[#282C3F] mt-2">
-            {products.length}
+            {lowStockCount}
           </p>
-          <p className="text-[11px] text-[#7E818C] mt-0.5">Active products</p>
+          <p className="text-[11px] text-[#7E818C] mt-0.5">
+            Products with size ≤ 3 left
+          </p>
         </div>
       </div>
 
@@ -353,44 +387,95 @@ export default function AdminDashboardPage() {
         </button>
 
         {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("users")}
-            className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-              activeTab === "users"
-                ? "border-[#FF3F6C] text-[#FF3F6C]"
-                : "border-transparent text-[#535766] hover:text-[#282C3F]"
-            }`}
-          >
-            <Users className="w-4 h-4" /> Shopkeepers &amp; Users (
-            {allUsers.length})
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab("coupons")}
+              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "coupons"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <Tag className="w-4 h-4" /> Coupons ({coupons.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("banners")}
+              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "banners"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" /> Banners ({banners.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("users")}
+              className={`pb-3 text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "users"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <Users className="w-4 h-4" /> Users ({allUsers.length})
+            </button>
+          </>
         )}
       </div>
 
       {/* Tab 1: Products */}
       {activeTab === "products" && (
         <div className="space-y-4">
-          <div className="relative max-w-md">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={productSearch}
-              onChange={(e) => setProductSearch(e.target.value)}
-              placeholder="Search products by brand, title, or category..."
-              className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs pl-9 pr-3 py-2 text-sm outline-none bg-white"
-            />
+          {/* Low-Stock Alert Strip */}
+          {lowStockCount > 0 && (
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xs flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+              <span className="font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                {lowStockCount} product{lowStockCount === 1 ? "" : "s"} have
+                sizes running low (≤ 3 units) or sold out.
+              </span>
+              <button
+                type="button"
+                onClick={() => setOnlyLowStock((prev) => !prev)}
+                className="font-extrabold uppercase text-[#FF3F6C] underline cursor-pointer"
+              >
+                {onlyLowStock ? "Show All Products" : "Filter Low Stock Only"}
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="Search products by brand, title, or category..."
+                className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs pl-9 pr-3 py-2 text-sm outline-none bg-white"
+              />
+            </div>
+
+            {onlyLowStock && (
+              <button
+                type="button"
+                onClick={() => setOnlyLowStock(false)}
+                className="px-3 py-2 bg-amber-100 text-amber-900 text-xs font-extrabold rounded-xs cursor-pointer"
+              >
+                Showing Low Stock Only ×
+              </button>
+            )}
           </div>
 
           {filteredProducts.length === 0 ? (
             <div className="py-16 text-center border border-dashed border-gray-300 rounded-sm bg-white">
               <Package className="w-10 h-10 text-gray-300 mx-auto mb-3" />
               <p className="text-sm font-bold text-[#282C3F]">
-                No products listed yet
-              </p>
-              <p className="text-xs text-[#535766] mt-1">
-                Click &ldquo;Add New Product&rdquo; above to publish your first
-                item.
+                No matching products found
               </p>
             </div>
           ) : (
@@ -462,7 +547,7 @@ export default function AdminDashboardPage() {
 
                         <td className="py-3 px-4 text-xs">
                           <span
-                            className={`font-extrabold block ${
+                            className={`font-extrabold block mb-1 ${
                               totalStock === 0
                                 ? "text-red-600"
                                 : totalStock < 10
@@ -474,11 +559,25 @@ export default function AdminDashboardPage() {
                               ? "OUT OF STOCK"
                               : `${totalStock} total`}
                           </span>
-                          <span className="text-[10px] text-[#7E818C]">
-                            {Object.entries(p.sizes || {})
-                              .map(([sz, q]) => `${sz}:${q}`)
-                              .join(" · ")}
-                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {Object.entries(p.sizes || {}).map(([sz, q]) => {
+                              const qty = Number(q) || 0;
+                              const badgeClass =
+                                qty === 0
+                                  ? "bg-red-100 text-red-700"
+                                  : qty <= 3
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-gray-100 text-[#535766]";
+                              return (
+                                <span
+                                  key={sz}
+                                  className={`px-1.5 py-0.5 rounded-xs text-[10px] font-bold ${badgeClass}`}
+                                >
+                                  {sz}:{qty}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </td>
 
                         <td className="py-3 px-4">
@@ -551,7 +650,17 @@ export default function AdminDashboardPage() {
         />
       )}
 
-      {/* Tab 3: Super Admin Shopkeeper & User Role Manager */}
+      {/* Tab 3: Coupons */}
+      {activeTab === "coupons" && isAdmin && (
+        <AdminCouponsTab coupons={coupons} onCouponsChanged={setCoupons} />
+      )}
+
+      {/* Tab 4: Dynamic Banners */}
+      {activeTab === "banners" && isAdmin && (
+        <AdminBannersTab banners={banners} onBannersChanged={setBanners} />
+      )}
+
+      {/* Tab 5: Users */}
       {activeTab === "users" && isAdmin && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -566,8 +675,8 @@ export default function AdminDashboardPage() {
               />
             </div>
             <p className="text-xs text-[#535766]">
-              Tip: Ask a new shopkeeper to Sign Up on your store, then switch
-              their role to <strong>Shopkeeper (Seller)</strong> here.
+              Switch any registered user between Customer, Shopkeeper (Seller),
+              or Super Admin.
             </p>
           </div>
 
