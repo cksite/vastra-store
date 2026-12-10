@@ -167,8 +167,8 @@ function AuthFormContent() {
             {mode === "login"
               ? "Welcome Back"
               : mode === "signup"
-              ? "Create Your Account"
-              : "Reset Password"}
+                ? "Create Your Account"
+                : "Reset Password"}
           </h1>
           <p className="text-xs text-white/90 mt-1">
             {mode === "forgot" ? (
@@ -191,11 +191,10 @@ function AuthFormContent() {
                 setErrorMsg("");
                 setInfoMsg("");
               }}
-              className={`py-3.5 text-center border-b-2 transition-colors cursor-pointer ${
-                mode === "login"
+              className={`py-3.5 text-center border-b-2 transition-colors cursor-pointer ${mode === "login"
                   ? "border-[#FF3F6C] text-[#FF3F6C]"
                   : "border-transparent text-[#535766] hover:text-[#282C3F]"
-              }`}
+                }`}
             >
               Login
             </button>
@@ -206,11 +205,10 @@ function AuthFormContent() {
                 setErrorMsg("");
                 setInfoMsg("");
               }}
-              className={`py-3.5 text-center border-b-2 transition-colors cursor-pointer ${
-                mode === "signup"
+              className={`py-3.5 text-center border-b-2 transition-colors cursor-pointer ${mode === "signup"
                   ? "border-[#FF3F6C] text-[#FF3F6C]"
                   : "border-transparent text-[#535766] hover:text-[#282C3F]"
-              }`}
+                }`}
             >
               Sign Up
             </button>
@@ -220,7 +218,23 @@ function AuthFormContent() {
         <div className="p-6 sm:p-8">
           {errorMsg && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xs">
-              {errorMsg}
+              {errorMsg && (
+                <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xs space-y-2">
+                  <p className="font-semibold leading-relaxed">{errorMsg}</p>
+                  {/ban/i.test(errorMsg) && (
+                    <div className="pt-1">
+                      <Link
+                        href={`/contact?email=${encodeURIComponent(
+                          email.trim().toLowerCase()
+                        )}&subject=${encodeURIComponent("General Feedback")}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#282C3F] hover:bg-[#1d2030] text-white text-[11px] font-extrabold uppercase tracking-wider rounded-xs"
+                      >
+                        Contact Support About This Ban
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -322,10 +336,10 @@ function AuthFormContent() {
               {loading
                 ? "Please wait..."
                 : mode === "login"
-                ? "Continue to Login"
-                : mode === "signup"
-                ? "Create Account"
-                : "Send Reset Link"}
+                  ? "Continue to Login"
+                  : mode === "signup"
+                    ? "Create Account"
+                    : "Send Reset Link"}
               {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
