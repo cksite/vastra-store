@@ -1,3 +1,4 @@
+import BanGuard from "@/components/BanGuard";
 import type { Metadata } from "next";
 import { Assistant } from "next/font/google";
 import "./globals.css";
@@ -27,6 +28,7 @@ export default function RootLayout({
     <html lang="en" className={assistant.variable}>
       <body className="min-h-screen flex flex-col bg-white text-[#282C3F] antialiased">
         <StoreProvider>
+          <BanGuard/>
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />

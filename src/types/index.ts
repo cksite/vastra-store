@@ -216,3 +216,23 @@ export interface EmailLog {
   last_clicked_url: string | null;
   created_at: string;
 }
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+  default_address: ShippingAddress | null;
+  is_banned?: boolean;
+  banned_reason?: string | null;
+  banned_at?: string | null;
+  created_at?: string;
+}
+
+export interface BannedEmail {
+  email: string;
+  reason: string | null;
+  banned_by: string | null;
+  created_at: string;
+}

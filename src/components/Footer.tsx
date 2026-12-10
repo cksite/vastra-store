@@ -71,6 +71,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/account" className="hover:text-[#282C3F]">
+                  My Account &amp; Privacy
+                </Link>
+              </li>
+              <li>
                 <Link href="/shipping-policy" className="hover:text-[#282C3F]">
                   Shipping Policy
                 </Link>

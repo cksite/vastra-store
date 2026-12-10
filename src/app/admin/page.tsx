@@ -29,6 +29,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
 import {
   Banner,
+  BannedEmail,
   Coupon,
   EmailLog,
   Order,
@@ -48,6 +49,7 @@ import AdminApplicationsTab from "@/components/admin/AdminApplicationsTab";
 import SellerStoreSettingsTab from "@/components/admin/SellerStoreSettingsTab";
 import AdminPayoutsTab from "@/components/admin/AdminPayoutsTab";
 import AdminEmailsTab from "@/components/admin/AdminEmailsTab";
+import AdminUsersTab from "@/components/admin/AdminUsersTab";
 
 function hasLowOrNoStock(product: Product): boolean {
   const entries = Object.values(product.sizes || {});
@@ -77,13 +79,13 @@ export default function AdminDashboardPage() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [bannedEmails, setBannedEmails] = useState<BannedEmail[]>([]);
   const [applications, setApplications] = useState<SellerApplication[]>([]);
   const [sellerStores, setSellerStores] = useState<SellerStore[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const [productSearch, setProductSearch] = useState("");
   const [onlyLowStock, setOnlyLowStock] = useState(false);
-  const [userSearch, setUserSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -121,6 +123,7 @@ export default function AdminDashboardPage() {
       couponsRes,
       bannersRes,
       emailsRes,
+      bannedRes,
     ] = await Promise.all([
       productQuery,
       orderQuery,
@@ -156,6 +159,12 @@ export default function AdminDashboardPage() {
             .order("created_at", { ascending: false })
             .limit(200)
         : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("banned_emails")
+            .select("*")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
     ]);
 
     setProducts((prodRes.data as Product[]) || []);
@@ -166,6 +175,7 @@ export default function AdminDashboardPage() {
     setCoupons((couponsRes.data as Coupon[]) || []);
     setBanners((bannersRes.data as Banner[]) || []);
     setEmailLogs((emailsRes.data as EmailLog[]) || []);
+    setBannedEmails((bannedRes.data as BannedEmail[]) || []);
     setLoadingData(false);
   }, [supabase, user, isAdmin, isSeller]);
 
@@ -270,14 +280,6 @@ export default function AdminDashboardPage() {
       return true;
     });
   }, [products, productSearch, onlyLowStock]);
-
-  const filteredUsers = useMemo(() => {
-    const q = userSearch.trim().toLowerCase();
-    if (!q) return allUsers;
-    return allUsers.filter((u) =>
-      `${u.full_name} ${u.email} ${u.role}`.toLowerCase().includes(q)
-    );
-  }, [allUsers, userSearch]);
 
   const totalRevenue = useMemo(() => {
     return orders
@@ -854,83 +856,16 @@ export default function AdminDashboardPage() {
         <AdminEmailsTab logs={emailLogs} onRefresh={fetchDashboardData} />
       )}
 
-      {/* Tab 9: Users (Admin Only) */}
+      {/* Tab 9: Users & Ban Management (Admin Only) */}
       {activeTab === "users" && isAdmin && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[240px] max-w-md">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={userSearch}
-                onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search users by name, email, or role..."
-                className="w-full border border-gray-300 focus:border-[#FF3F6C] rounded-xs pl-9 pr-3 py-2 text-sm outline-none bg-white"
-              />
-            </div>
-            <p className="text-xs text-[#535766]">
-              Switch any registered user between Customer, Shopkeeper (Seller),
-              or Super Admin.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto border border-gray-200 rounded-sm bg-white">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-[#FAFBFC] border-b border-gray-200 text-[11px] font-extrabold uppercase tracking-wider text-[#535766]">
-                  <th className="py-3.5 px-4">User</th>
-                  <th className="py-3.5 px-4">Email</th>
-                  <th className="py-3.5 px-4">Current Role</th>
-                  <th className="py-3.5 px-4 text-right">Assign Role</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-gray-50/70">
-                    <td className="py-3.5 px-4 font-bold text-[#282C3F]">
-                      {u.full_name || "Unnamed User"}
-                      {u.id === user.id && (
-                        <span className="ml-2 text-[10px] bg-gray-100 text-[#535766] px-1.5 py-0.5 rounded-xs uppercase">
-                          You
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-xs text-[#535766]">
-                      {u.email}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`px-2.5 py-1 rounded-xs text-[11px] font-extrabold uppercase ${
-                          u.role === "admin"
-                            ? "bg-pink-50 text-[#FF3F6C]"
-                            : u.role === "seller"
-                            ? "bg-emerald-50 text-[#03A685]"
-                            : "bg-gray-100 text-[#535766]"
-                        }`}
-                      >
-                        {u.role === "seller" ? "Shopkeeper (Seller)" : u.role}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <select
-                        disabled={u.id === user.id || updatingRoleId === u.id}
-                        value={u.role}
-                        onChange={(e) =>
-                          handleRoleChange(u, e.target.value as UserRole)
-                        }
-                        className="border border-gray-300 focus:border-[#FF3F6C] rounded-xs px-2.5 py-1.5 text-xs font-bold text-[#282C3F] bg-white outline-none disabled:opacity-50 cursor-pointer"
-                      >
-                        <option value="customer">Customer</option>
-                        <option value="seller">Shopkeeper (Seller)</option>
-                        <option value="admin">Super Admin</option>
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AdminUsersTab
+          currentUserId={user.id}
+          users={allUsers}
+          bannedEmails={bannedEmails}
+          onRoleChange={handleRoleChange}
+          updatingRoleId={updatingRoleId}
+          onRefresh={fetchDashboardData}
+        />
       )}
 
       {modalOpen && (

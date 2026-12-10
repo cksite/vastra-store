@@ -157,12 +157,12 @@ function OrdersContent() {
       prev.map((o) =>
         o.id === orderId
           ? {
-              ...o,
-              return_status: "Requested",
-              return_reason: returnReason,
-              return_note: returnNote.trim(),
-              return_requested_at: new Date().toISOString(),
-            }
+            ...o,
+            return_status: "Requested",
+            return_reason: returnReason,
+            return_note: returnNote.trim(),
+            return_requested_at: new Date().toISOString(),
+          }
           : o
       )
     );
@@ -217,9 +217,17 @@ function OrdersContent() {
             Track deliveries, download GST invoices, and manage returns
           </p>
         </div>
-        <span className="text-xs font-bold text-[#7E818C]">
-          {orders.length} {orders.length === 1 ? "Order" : "Orders"}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-bold text-[#7E818C]">
+            {orders.length} {orders.length === 1 ? "Order" : "Orders"}
+          </span>
+          <Link
+            href="/account"
+            className="px-3 py-1.5 border border-gray-300 hover:border-[#282C3F] text-xs font-extrabold uppercase text-[#282C3F] rounded-xs"
+          >
+            Account Settings
+          </Link>
+        </div>
       </div>
 
       {orders.length === 0 ? (
@@ -384,9 +392,8 @@ function OrdersContent() {
 
                 {returnStatus !== "None" && (
                   <div
-                    className={`px-5 py-3 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
-                      RETURN_BADGE_STYLES[returnStatus]
-                    }`}
+                    className={`px-5 py-3 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${RETURN_BADGE_STYLES[returnStatus]
+                      }`}
                   >
                     <div>
                       <strong className="uppercase tracking-wide">
@@ -426,10 +433,9 @@ function OrdersContent() {
                         <div
                           className="h-full bg-[#14958F] transition-all duration-500"
                           style={{
-                            width: `${
-                              Math.max(0, currentStepIdx) *
+                            width: `${Math.max(0, currentStepIdx) *
                               (100 / (STATUS_STEPS.length - 1))
-                            }%`,
+                              }%`,
                           }}
                         />
                       </div>
@@ -446,24 +452,21 @@ function OrdersContent() {
                               className="flex sm:flex-col items-center gap-2.5 sm:text-center"
                             >
                               <div
-                                className={`w-9 h-9 rounded-full flex items-center justify-center border-2 shrink-0 transition-colors ${
-                                  completed
+                                className={`w-9 h-9 rounded-full flex items-center justify-center border-2 shrink-0 transition-colors ${completed
                                     ? "bg-[#14958F] border-[#14958F] text-white"
                                     : "bg-white border-gray-300 text-gray-400"
-                                } ${
-                                  active
+                                  } ${active
                                     ? "ring-4 ring-[#14958F]/20 scale-105"
                                     : ""
-                                }`}
+                                  }`}
                               >
                                 <Icon className="w-4 h-4" />
                               </div>
                               <span
-                                className={`text-xs ${
-                                  completed
+                                className={`text-xs ${completed
                                     ? "font-extrabold text-[#282C3F]"
                                     : "font-medium text-[#7E818C]"
-                                }`}
+                                  }`}
                               >
                                 {step.label}
                               </span>
@@ -484,75 +487,75 @@ function OrdersContent() {
 
                 <div className="p-5 grid grid-cols-1 md:grid-cols-12 gap-6">
                   <div className="md:col-span-8 space-y-3">
-                      {order.order_items?.map((item) => {
-                        const productSlug = Array.isArray(item.product)
-                          ? item.product[0]?.slug
-                          : item.product?.slug;
-                        const productHref = productSlug ? `/products/${productSlug}` : null;
+                    {order.order_items?.map((item) => {
+                      const productSlug = Array.isArray(item.product)
+                        ? item.product[0]?.slug
+                        : item.product?.slug;
+                      const productHref = productSlug ? `/products/${productSlug}` : null;
 
-                        return (
-                          <div key={item.id} className="flex items-center gap-4">
+                      return (
+                        <div key={item.id} className="flex items-center gap-4">
+                          {productHref ? (
+                            <Link
+                              href={productHref}
+                              className="relative w-16 h-20 rounded-xs overflow-hidden bg-[#F5F5F6] shrink-0 block group"
+                            >
+                              <Image
+                                src={item.product_image}
+                                alt={item.product_title}
+                                fill
+                                sizes="64px"
+                                className="object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            </Link>
+                          ) : (
+                            <div className="relative w-16 h-20 rounded-xs overflow-hidden bg-[#F5F5F6] shrink-0">
+                              <Image
+                                src={item.product_image}
+                                alt={item.product_title}
+                                fill
+                                sizes="64px"
+                                className="object-cover opacity-80"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex-1 min-w-0">
                             {productHref ? (
-                              <Link
-                                href={productHref}
-                                className="relative w-16 h-20 rounded-xs overflow-hidden bg-[#F5F5F6] shrink-0 block group"
-                              >
-                                <Image
-                                  src={item.product_image}
-                                  alt={item.product_title}
-                                  fill
-                                  sizes="64px"
-                                  className="object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
+                              <Link href={productHref} className="group block">
+                                <p className="text-sm font-extrabold text-[#282C3F] group-hover:text-[#FF3F6C] transition-colors">
+                                  {item.product_brand}
+                                </p>
+                                <p className="text-xs text-[#535766] group-hover:text-[#282C3F] truncate transition-colors">
+                                  {item.product_title}
+                                </p>
                               </Link>
                             ) : (
-                              <div className="relative w-16 h-20 rounded-xs overflow-hidden bg-[#F5F5F6] shrink-0">
-                                <Image
-                                  src={item.product_image}
-                                  alt={item.product_title}
-                                  fill
-                                  sizes="64px"
-                                  className="object-cover opacity-80"
-                                />
-                              </div>
+                              <>
+                                <p className="text-sm font-extrabold text-[#282C3F]">
+                                  {item.product_brand}
+                                </p>
+                                <p className="text-xs text-[#535766] truncate">
+                                  {item.product_title}
+                                </p>
+                              </>
                             )}
 
-                            <div className="flex-1 min-w-0">
-                              {productHref ? (
-                                <Link href={productHref} className="group block">
-                                  <p className="text-sm font-extrabold text-[#282C3F] group-hover:text-[#FF3F6C] transition-colors">
-                                    {item.product_brand}
-                                  </p>
-                                  <p className="text-xs text-[#535766] group-hover:text-[#282C3F] truncate transition-colors">
-                                    {item.product_title}
-                                  </p>
-                                </Link>
-                              ) : (
-                                <>
-                                  <p className="text-sm font-extrabold text-[#282C3F]">
-                                    {item.product_brand}
-                                  </p>
-                                  <p className="text-xs text-[#535766] truncate">
-                                    {item.product_title}
-                                  </p>
-                                </>
-                              )}
-
-                              <p className="text-xs text-[#7E818C] mt-1">
-                                Size: <strong>{item.size}</strong> &nbsp;|&nbsp; Qty:{" "}
-                                <strong>{item.quantity}</strong>
-                              </p>
-                            </div>
-
-                            <div className="text-right shrink-0">
-                              <p className="text-sm font-extrabold text-[#282C3F]">
-                                {formatINR(item.price_at_purchase * item.quantity)}
-                              </p>
-                            </div>
+                            <p className="text-xs text-[#7E818C] mt-1">
+                              Size: <strong>{item.size}</strong> &nbsp;|&nbsp; Qty:{" "}
+                              <strong>{item.quantity}</strong>
+                            </p>
                           </div>
-                        );
-                      })}
-                    </div>
+
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-extrabold text-[#282C3F]">
+                              {formatINR(item.price_at_purchase * item.quantity)}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
                   <div className="md:col-span-4 md:border-l md:border-gray-200 md:pl-5 text-xs text-[#535766] space-y-1">
                     <p className="font-extrabold uppercase text-[#282C3F] mb-1.5">
