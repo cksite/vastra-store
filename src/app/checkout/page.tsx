@@ -8,9 +8,7 @@ import {
   MapPin,
   CreditCard,
   Banknote,
-  Smartphone,
   ShieldCheck,
-  CheckCircle2,
   Loader2,
   Lock,
   Store,
@@ -20,6 +18,7 @@ import { useStore } from "@/context/StoreContext";
 import { Coupon, ShippingAddress } from "@/types";
 import { formatINR } from "@/lib/utils";
 import { triggerEmailNotification } from "@/lib/notifyClient";
+import { startRazorpayPayment } from "@/lib/razorpayClient";
 
 const FREE_SHIPPING_THRESHOLD = 999;
 const SHIPPING_FEE = 79;
@@ -64,7 +63,7 @@ const INDIAN_STATES = [
   "West Bengal",
 ];
 
-type PaymentMethod = "COD" | "UPI" | "CARD";
+type PaymentMethod = "COD" | "ONLINE";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -95,15 +94,9 @@ export default function CheckoutPage() {
     isError?: boolean;
   }>({ loading: false, message: "" });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
-  const [upiId, setUpiId] = useState("success@razorpay");
-  const [cardNumber, setCardNumber] = useState("4111 1111 1111 1111");
-  const [cardExpiry, setCardExpiry] = useState("12/29");
-  const [cardCvv, setCardCvv] = useState("123");
-
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ONLINE");
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [simulatingGateway, setSimulatingGateway] = useState(false);
   const [formError, setFormError] = useState("");
 
   useEffect(() => {
@@ -227,17 +220,21 @@ export default function CheckoutPage() {
       return "Enter your house number, street, or building.";
     if (address.city.trim().length < 2) return "Enter your city or district.";
     if (!address.state) return "Select your state.";
-
-    if (paymentMethod === "UPI" && !upiId.includes("@")) {
-      return "Enter a valid UPI ID (e.g., name@upi or success@razorpay).";
-    }
-    if (
-      paymentMethod === "CARD" &&
-      cardNumber.replace(/\s/g, "").length < 16
-    ) {
-      return "Enter a valid 16-digit card number.";
-    }
     return null;
+  };
+
+  const finalizeOrderSuccess = async (orderNumbers: string[]) => {
+    triggerEmailNotification({ event: "order_placed", orderNumbers });
+    await clearCart();
+    sessionStorage.removeItem(COUPON_STORAGE_KEY);
+    showToast(
+      orderNumbers.length > 1
+        ? `${orderNumbers.length} seller shipments placed successfully!`
+        : `Order ${orderNumbers[0]} placed successfully!`
+    );
+    router.replace(
+      `/orders?placed=${encodeURIComponent(orderNumbers.join(","))}`
+    );
   };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -255,12 +252,6 @@ export default function CheckoutPage() {
     setPlacingOrder(true);
 
     try {
-      if (paymentMethod !== "COD") {
-        setSimulatingGateway(true);
-        await new Promise((resolve) => setTimeout(resolve, 1600));
-        setSimulatingGateway(false);
-      }
-
       if (saveAsDefault) {
         await supabase
           .from("profiles")
@@ -280,11 +271,12 @@ export default function CheckoutPage() {
         quantity: item.quantity,
       }));
 
+      // Create order(s) with Pending payment_status first
       const { data: orderResult, error: rpcError } = await supabase.rpc(
         "place_order_with_stock",
         {
           p_payment_method: paymentMethod,
-          p_payment_status: paymentMethod === "COD" ? "Pending" : "Paid",
+          p_payment_status: "Pending",
           p_discount_amount: couponDiscount,
           p_coupon_code: appliedCoupon ? appliedCoupon.code : null,
           p_shipping_address: address,
@@ -300,19 +292,42 @@ export default function CheckoutPage() {
         ? orderResult.order_numbers
         : [orderResult.order_number];
 
-      // Fire background confirmation & seller alert emails
-      triggerEmailNotification({ event: "order_placed", orderNumbers });
+      // 1. COD Flow — complete immediately
+      if (paymentMethod === "COD") {
+        await finalizeOrderSuccess(orderNumbers);
+        return;
+      }
 
-      await clearCart();
-      sessionStorage.removeItem(COUPON_STORAGE_KEY);
-      showToast(
-        orderNumbers.length > 1
-          ? `${orderNumbers.length} seller shipments placed successfully!`
-          : `Order ${orderNumbers[0]} placed successfully!`
-      );
-      router.replace(
-        `/orders?placed=${encodeURIComponent(orderNumbers.join(","))}`
-      );
+      // 2. ONLINE (Razorpay) Flow — fetch created order IDs & open Razorpay modal
+      const { data: createdOrders, error: lookupError } = await supabase
+        .from("orders")
+        .select("id")
+        .in("order_number", orderNumbers);
+
+      if (lookupError || !createdOrders || createdOrders.length === 0) {
+        throw new Error("Could not initialize Razorpay for your order.");
+      }
+
+      const orderIds = createdOrders.map((o) => o.id);
+
+      await startRazorpayPayment({
+        orderIds,
+        customerName: address.full_name.trim(),
+        customerEmail: user.email || "",
+        customerPhone: address.phone.trim(),
+        onSuccess: async () => {
+          await finalizeOrderSuccess(orderNumbers);
+        },
+        onFailure: (msg) => {
+          setFormError(msg);
+          setPlacingOrder(false);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        },
+        onDismiss: () => {
+          setFormError("Payment cancelled. You can retry payment or choose COD.");
+          setPlacingOrder(false);
+        },
+      });
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -531,11 +546,39 @@ export default function CheckoutPage() {
                 <Lock className="w-4 h-4 text-[#14958F]" /> Payment Mode
               </h2>
               <span className="text-[11px] font-bold bg-[#F5F5F6] text-[#535766] px-2.5 py-1 rounded-xs">
-                Razorpay Test Mode Ready
+                Secured by Razorpay
               </span>
             </div>
 
             <div className="space-y-3">
+              <div
+                onClick={() => setPaymentMethod("ONLINE")}
+                className={`p-4 border rounded-xs cursor-pointer transition-colors ${
+                  paymentMethod === "ONLINE"
+                    ? "border-[#FF3F6C] bg-[#FFF0F4]/40"
+                    : "border-gray-200 hover:border-gray-400"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={paymentMethod === "ONLINE"}
+                    onChange={() => setPaymentMethod("ONLINE")}
+                    className="accent-[#FF3F6C]"
+                  />
+                  <CreditCard className="w-5 h-5 text-[#526CD0]" />
+                  <div>
+                    <p className="text-sm font-bold text-[#282C3F]">
+                      Pay Online (UPI / Cards / NetBanking / Wallets)
+                    </p>
+                    <p className="text-xs text-[#535766]">
+                      Instant checkout via Razorpay — GPay, PhonePe, Paytm, Visa, RuPay &amp; more.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <div
                 onClick={() => setPaymentMethod("COD")}
                 className={`p-4 border rounded-xs cursor-pointer transition-colors ${
@@ -562,108 +605,6 @@ export default function CheckoutPage() {
                     </p>
                   </div>
                 </div>
-              </div>
-
-              <div
-                onClick={() => setPaymentMethod("UPI")}
-                className={`p-4 border rounded-xs cursor-pointer transition-colors ${
-                  paymentMethod === "UPI"
-                    ? "border-[#FF3F6C] bg-[#FFF0F4]/40"
-                    : "border-gray-200 hover:border-gray-400"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === "UPI"}
-                    onChange={() => setPaymentMethod("UPI")}
-                    className="accent-[#FF3F6C]"
-                  />
-                  <Smartphone className="w-5 h-5 text-[#526CD0]" />
-                  <div>
-                    <p className="text-sm font-bold text-[#282C3F]">
-                      UPI (Google Pay / PhonePe / Paytm)
-                    </p>
-                    <p className="text-xs text-[#535766]">
-                      Simulated instant test payment — no real money charged.
-                    </p>
-                  </div>
-                </div>
-
-                {paymentMethod === "UPI" && (
-                  <div className="mt-3 pl-8">
-                    <label className="block text-[11px] font-bold text-[#535766] mb-1">
-                      Enter UPI ID (Test Mode)
-                    </label>
-                    <input
-                      type="text"
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="success@razorpay"
-                      className="w-full max-w-xs border border-gray-300 bg-white rounded-xs px-3 py-2 text-xs font-semibold outline-none focus:border-[#FF3F6C]"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div
-                onClick={() => setPaymentMethod("CARD")}
-                className={`p-4 border rounded-xs cursor-pointer transition-colors ${
-                  paymentMethod === "CARD"
-                    ? "border-[#FF3F6C] bg-[#FFF0F4]/40"
-                    : "border-gray-200 hover:border-gray-400"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === "CARD"}
-                    onChange={() => setPaymentMethod("CARD")}
-                    className="accent-[#FF3F6C]"
-                  />
-                  <CreditCard className="w-5 h-5 text-[#FF905A]" />
-                  <div>
-                    <p className="text-sm font-bold text-[#282C3F]">
-                      Credit / Debit Card (Test Mode)
-                    </p>
-                    <p className="text-xs text-[#535766]">
-                      Pre-filled Razorpay test card for instant free checkout.
-                    </p>
-                  </div>
-                </div>
-
-                {paymentMethod === "CARD" && (
-                  <div className="mt-3 pl-8 grid grid-cols-2 gap-3 max-w-sm">
-                    <div className="col-span-2">
-                      <input
-                        type="text"
-                        maxLength={19}
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(e.target.value)}
-                        placeholder="Card Number"
-                        className="w-full border border-gray-300 bg-white rounded-xs px-3 py-2 text-xs font-semibold outline-none"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      maxLength={5}
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      placeholder="MM/YY"
-                      className="border border-gray-300 bg-white rounded-xs px-3 py-2 text-xs font-semibold outline-none"
-                    />
-                    <input
-                      type="password"
-                      maxLength={4}
-                      value={cardCvv}
-                      onChange={(e) => setCardCvv(e.target.value)}
-                      placeholder="CVV"
-                      className="border border-gray-300 bg-white rounded-xs px-3 py-2 text-xs font-semibold outline-none"
-                    />
-                  </div>
-                )}
               </div>
             </div>
           </section>
@@ -762,7 +703,7 @@ export default function CheckoutPage() {
             ) : paymentMethod === "COD" ? (
               `Confirm COD Order • ${formatINR(totalAmount)}`
             ) : (
-              `Pay ${formatINR(totalAmount)} Now`
+              `Pay ${formatINR(totalAmount)} with Razorpay`
             )}
           </button>
 
@@ -772,23 +713,6 @@ export default function CheckoutPage() {
           </p>
         </div>
       </form>
-
-      {simulatingGateway && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-sm p-8 max-w-sm w-full text-center shadow-2xl">
-            <Loader2 className="w-10 h-10 text-[#FF3F6C] animate-spin mx-auto mb-4" />
-            <h3 className="text-base font-extrabold text-[#282C3F]">
-              Verifying {paymentMethod} Payment...
-            </h3>
-            <p className="text-xs text-[#535766] mt-1.5">
-              Razorpay Test Mode Gateway • Amount {formatINR(totalAmount)}
-            </p>
-            <div className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-[#03A685] font-bold">
-              <CheckCircle2 className="w-4 h-4" /> Instant Test Authorization
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
