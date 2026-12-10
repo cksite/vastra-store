@@ -21,8 +21,8 @@ export async function POST(req: Request) {
     const orderIds: string[] = Array.isArray(body.orderIds)
       ? body.orderIds
       : body.orderId
-      ? [body.orderId]
-      : [];
+        ? [body.orderId]
+        : [];
 
     if (orderIds.length === 0) {
       return NextResponse.json(
@@ -32,6 +32,12 @@ export async function POST(req: Request) {
     }
 
     const supabase = createAdminSupabaseClient();
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Server missing SUPABASE_SERVICE_ROLE_KEY." },
+        { status: 500 }
+      );
+    }
     const { data: orders, error: fetchError } = await supabase
       .from("orders")
       .select("id, total_amount, payment_status")

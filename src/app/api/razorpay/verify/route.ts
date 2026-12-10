@@ -47,6 +47,12 @@ export async function POST(req: Request) {
     }
 
     const supabase = createAdminSupabaseClient();
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Server missing SUPABASE_SERVICE_ROLE_KEY." },
+        { status: 500 }
+      );
+    }
     const { data: updatedOrders, error: updateError } = await supabase
       .from("orders")
       .update({

@@ -58,7 +58,12 @@ export async function POST(req: Request) {
     }
 
     const supabase = createAdminSupabaseClient();
-
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Server missing SUPABASE_SERVICE_ROLE_KEY." },
+        { status: 500 }
+      );
+    }
     if (event === "payment.captured" || event === "order.paid") {
       await supabase
         .from("orders")
