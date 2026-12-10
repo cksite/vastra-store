@@ -24,12 +24,14 @@ import {
   Building2,
   UserPlus,
   Mail,
+  MessageSquare,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useStore } from "@/context/StoreContext";
 import {
   Banner,
   BannedEmail,
+  ContactMessage,
   Coupon,
   EmailLog,
   Order,
@@ -49,6 +51,7 @@ import AdminApplicationsTab from "@/components/admin/AdminApplicationsTab";
 import SellerStoreSettingsTab from "@/components/admin/SellerStoreSettingsTab";
 import AdminPayoutsTab from "@/components/admin/AdminPayoutsTab";
 import AdminEmailsTab from "@/components/admin/AdminEmailsTab";
+import AdminMessagesTab from "@/components/admin/AdminMessagesTab";
 import AdminUsersTab from "@/components/admin/AdminUsersTab";
 
 function hasLowOrNoStock(product: Product): boolean {
@@ -66,6 +69,7 @@ type AdminTab =
   | "coupons"
   | "banners"
   | "emails"
+  | "messages"
   | "users";
 
 export default function AdminDashboardPage() {
@@ -78,6 +82,7 @@ export default function AdminDashboardPage() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
+  const [contactMessages, setContactMessages] = useState<ContactMessage[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [bannedEmails, setBannedEmails] = useState<BannedEmail[]>([]);
   const [applications, setApplications] = useState<SellerApplication[]>([]);
@@ -124,6 +129,7 @@ export default function AdminDashboardPage() {
       bannersRes,
       emailsRes,
       bannedRes,
+      messagesRes,
     ] = await Promise.all([
       productQuery,
       orderQuery,
@@ -165,6 +171,12 @@ export default function AdminDashboardPage() {
             .select("*")
             .order("created_at", { ascending: false })
         : Promise.resolve({ data: [] }),
+      isAdmin
+        ? supabase
+            .from("contact_messages")
+            .select("*")
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
     ]);
 
     setProducts((prodRes.data as Product[]) || []);
@@ -176,6 +188,7 @@ export default function AdminDashboardPage() {
     setBanners((bannersRes.data as Banner[]) || []);
     setEmailLogs((emailsRes.data as EmailLog[]) || []);
     setBannedEmails((bannedRes.data as BannedEmail[]) || []);
+    setContactMessages((messagesRes.data as ContactMessage[]) || []);
     setLoadingData(false);
   }, [supabase, user, isAdmin, isSeller]);
 
@@ -208,6 +221,11 @@ export default function AdminDashboardPage() {
   const pendingAppsCount = useMemo(
     () => applications.filter((a) => a.status === "pending").length,
     [applications]
+  );
+
+  const openMessagesCount = useMemo(
+    () => contactMessages.filter((m) => m.status === "open").length,
+    [contactMessages]
   );
 
   const handleDeleteProduct = async (product: Product) => {
@@ -378,7 +396,7 @@ export default function AdminDashboardPage() {
             </h1>
             <p className="text-xs text-[#535766]">
               {isAdmin
-                ? "Manage shopkeepers, approvals, catalog, promo codes, banners, emails & payouts"
+                ? "Manage shopkeepers, approvals, catalog, promo codes, banners, emails, messages & payouts"
                 : "Manage your clothing inventory, orders, store profile & payouts"}
             </p>
           </div>
@@ -554,6 +572,23 @@ export default function AdminDashboardPage() {
               }`}
             >
               <Mail className="w-4 h-4" /> Emails ({emailLogs.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("messages")}
+              className={`pb-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "messages"
+                  ? "border-[#FF3F6C] text-[#FF3F6C]"
+                  : "border-transparent text-[#535766] hover:text-[#282C3F]"
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" /> Messages
+              {openMessagesCount > 0 && (
+                <span className="bg-[#FF3F6C] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full">
+                  {openMessagesCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -854,6 +889,15 @@ export default function AdminDashboardPage() {
       {/* Tab 8: Email Logs & Engagement (Admin Only) */}
       {activeTab === "emails" && isAdmin && (
         <AdminEmailsTab logs={emailLogs} onRefresh={fetchDashboardData} />
+      )}
+
+      {/* Tab 8B: Customer Support Messages (Admin Only) */}
+      {activeTab === "messages" && isAdmin && (
+        <AdminMessagesTab
+          messages={contactMessages}
+          onMessagesChanged={setContactMessages}
+          onRefresh={fetchDashboardData}
+        />
       )}
 
       {/* Tab 9: Users & Ban Management (Admin Only) */}

@@ -236,3 +236,15 @@ export interface BannedEmail {
   banned_by: string | null;
   created_at: string;
 }
+
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  order_number: string | null;
+  subject: string;
+  message: string;
+  status: "open" | "resolved";
+  created_at: string;
+  updated_at?: string;
+}
