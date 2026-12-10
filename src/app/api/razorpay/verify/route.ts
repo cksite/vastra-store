@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     const { data: updatedOrders, error: updateError } = await supabase
       .from("orders")
       .update({
-        payment_status: "paid",
+        payment_status: "Paid",
         payment_method: "ONLINE",
         razorpay_payment_id,
         razorpay_signature,

@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (orders.some((o) => o.payment_status === "paid")) {
+    if (orders.some((o) => o.payment_status?.toLowerCase() === "paid")) {
       return NextResponse.json(
         { error: "Order is already paid." },
         { status: 400 }
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       .update({
         razorpay_order_id: razorpayOrder.id,
         payment_method: "ONLINE",
-        payment_status: "pending",
+        payment_status: "Pending",
       })
       .in("id", orderIds);
 
